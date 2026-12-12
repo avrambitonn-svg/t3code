@@ -260,7 +260,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-update: var(--update);
   --color-success-foreground: var(--success-foreground);
   --color-success: var(--success);
-  --color-thread-group: var(--thread-group);
   --color-diff-addition: var(--diff-addition);
   --color-diff-deletion: var(--diff-deletion);
   --color-diff-addition-foreground: var(--diff-addition-foreground);
@@ -1265,7 +1264,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --guest-foreground: var(--color-fuchsia-600);
   --guest-surface: color-mix(in srgb, var(--guest) 14%, var(--message-surface));
   --success: var(--color-emerald-500);
-  --thread-group: var(--color-teal-700);
   --success-foreground: var(--color-emerald-700);
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-700);
@@ -1322,7 +1320,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --read-aloud-word: color-mix(in srgb, var(--info) 55%, transparent);
     --guest-foreground: var(--color-fuchsia-300);
     --success-foreground: var(--color-emerald-400);
-    --thread-group: var(--color-teal-300);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
     --update-foreground: var(--color-blue-400);
@@ -2860,4 +2857,134 @@ code {
 
 .messages-timeline-scroll:focus-visible {
   outline: none;
+}
+
+/* A working agent's icon acts out what the agent is doing, beside its name. */
+@keyframes agent-act-think {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scale(1.14);
+    opacity: 1;
+  }
+}
+@keyframes agent-act-write {
+  0% {
+    transform: translate(-2px, 1px) rotate(-10deg);
+  }
+  25% {
+    transform: translate(-1px, -1px) rotate(-4deg);
+  }
+  50% {
+    transform: translate(1px, 1px) rotate(4deg);
+  }
+  75% {
+    transform: translate(2px, -1px) rotate(9deg);
+  }
+  100% {
+    transform: translate(-2px, 1px) rotate(-10deg);
+  }
+}
+@keyframes agent-act-run {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes agent-act-edit {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  30% {
+    transform: translateY(-2px) rotate(-8deg);
+  }
+  60% {
+    transform: translateY(1px) rotate(6deg);
+  }
+}
+@keyframes agent-act-search {
+  0% {
+    transform: translate(-2px, -2px);
+  }
+  25% {
+    transform: translate(2px, -2px);
+  }
+  50% {
+    transform: translate(2px, 2px);
+  }
+  75% {
+    transform: translate(-2px, 2px);
+  }
+  100% {
+    transform: translate(-2px, -2px);
+  }
+}
+@keyframes agent-act-hop {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  40% {
+    transform: translateY(-3px);
+  }
+}
+@keyframes agent-act-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--speaker-color) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 7px transparent;
+  }
+}
+@keyframes agent-act-dots {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-agent-action] [data-agent-avatar] {
+    animation: agent-act-ring 1.4s ease-out infinite;
+  }
+  [data-agent-action] [data-agent-action-dots] {
+    animation: agent-act-dots 1.1s ease-in-out infinite;
+  }
+  [data-agent-action="thinking"] [data-agent-avatar] > *,
+  [data-agent-action="thinking"] [data-agent-action-badge] > * {
+    animation: agent-act-think 1.5s ease-in-out infinite;
+  }
+  [data-agent-action="writing"] [data-agent-avatar] > *,
+  [data-agent-action="writing"] [data-agent-action-badge] > * {
+    animation: agent-act-write 0.7s ease-in-out infinite;
+  }
+  [data-agent-action="running"] [data-agent-avatar] > * {
+    animation: agent-act-run 1.1s linear infinite;
+  }
+  [data-agent-action="running"] [data-agent-action-badge] > * {
+    animation: agent-act-dots 0.6s steps(2) infinite;
+  }
+  [data-agent-action="editing"] [data-agent-avatar] > *,
+  [data-agent-action="editing"] [data-agent-action-badge] > * {
+    animation: agent-act-edit 0.6s ease-in-out infinite;
+  }
+  [data-agent-action="searching"] [data-agent-avatar] > *,
+  [data-agent-action="searching"] [data-agent-action-badge] > *,
+  [data-agent-action="browsing"] [data-agent-avatar] > * {
+    animation: agent-act-search 1.2s linear infinite;
+  }
+  [data-agent-action="browsing"] [data-agent-action-badge] > * {
+    animation: agent-act-run 2.4s linear infinite;
+  }
+  [data-agent-action="delegating"] [data-agent-avatar] > *,
+  [data-agent-action="delegating"] [data-agent-action-badge] > *,
+  [data-agent-action="tool"] [data-agent-avatar] > *,
+  [data-agent-action="tool"] [data-agent-action-badge] > * {
+    animation: agent-act-hop 0.8s ease-in-out infinite;
+  }
 }

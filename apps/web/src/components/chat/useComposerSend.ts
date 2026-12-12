@@ -65,6 +65,9 @@ import {
   collapseExpandedComposerCursor,
 } from "../../composer-logic";
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
+import { stopRoomDebate } from "../../roomDebate";
+import { useRoomStore } from "../../roomStore";
+import { roomTurnText } from "./roomProtocol";
 import { recordPromptSent } from "../GitHubStarPrompt";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
@@ -154,6 +157,7 @@ import {
   resolveMultipleModelTargets,
   prepareTurnAttachments,
   restoreComposerDraft,
+  roundTableSpeakerLabel,
 } from "./chatViewSend";
 import type {
   EnvironmentProject,
@@ -779,11 +783,18 @@ export function useComposerSend(input: ComposerSendInput) {
       notifyDirectAnnotationAttached();
       return;
     }
-    const multipleModelSelections = sendCtx.multipleModelSelections;
+    const requestedModelSelections = sendCtx.multipleModelSelections;
     const approvalFeedbackTarget = pendingApprovalsRef.current.find(
       (approval) =>
         approval.supportsFeedback && approval.requestId === sendCtx.shownPendingApprovalIds[0],
     );
+    // Several models always answer in this thread as a round table, one after another in the
+    // order the user set; each sees the message and every answer before its own.
+    const roundTableSelections =
+      requestedModelSelections !== null && requestedModelSelections.length > 1
+        ? requestedModelSelections
+        : null;
+    const multipleModelSelections = roundTableSelections === null ? requestedModelSelections : null;
     const multipleModelBlock =
       multipleModelSelections === null
         ? null
@@ -827,8 +838,10 @@ export function useComposerSend(input: ComposerSendInput) {
       selectedModel: ctxSelectedModel,
       selectedProviderModels: ctxSelectedProviderModels,
       selectedPromptEffort: ctxSelectedPromptEffort,
-      selectedModelSelection: ctxSelectedModelSelection,
+      selectedModelSelection: ctxComposerModelSelection,
     } = sendCtx;
+    // A round table opens with its first speaker; the rest queue behind it.
+    const ctxSelectedModelSelection = roundTableSelections?.[0] ?? ctxComposerModelSelection;
     const { images: composerImages, previewAnnotations: composerPreviewAnnotations } =
       mergeDirectPreviewAnnotation({
         images: sendContextImages,
@@ -865,7 +878,7 @@ export function useComposerSend(input: ComposerSendInput) {
       // in place instead of dispatching a new turn.
       await queuedRunEdit.saveEdit(
         {
-          modelSelection: ctxSelectedModelSelection,
+          modelSelection: ctxComposerModelSelection,
           prompt: promptForSend,
           images: composerImages,
           files: composerFiles,
@@ -1180,7 +1193,7 @@ export function useComposerSend(input: ComposerSendInput) {
 
     const multipleTargets: MultipleModelTarget[] = [];
     for (const resolved of resolveMultipleModelTargets({
-      selections: multipleModelSelections ?? [],
+      selections: multipleModelSelections ?? roundTableSelections ?? [],
       providerInstanceEntries,
       messageText: messageTextForSend,
     })) {
@@ -1195,6 +1208,17 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       multipleTargets.push(resolved);
     }
+    const roundTableFollowers =
+      roundTableSelections === null
+        ? []
+        : multipleTargets.slice(1).map((target) => ({
+            selection: target.selection,
+            label: roundTableSpeakerLabel(target.selection, providerInstanceEntries),
+            text: roomTurnText(
+              roundTableSpeakerLabel(target.selection, providerInstanceEntries),
+              1,
+            ),
+          }));
 
     const draftBeforePreparation = useComposerDraftStore
       .getState()
@@ -1650,6 +1674,11 @@ export function useComposerSend(input: ComposerSendInput) {
           )
         : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
+      // The user is back: a debate still running in this room gives the floor to this message.
+      const roomThreadRef = scopeThreadRef(environmentId, threadIdForSend);
+      if (useRoomStore.getState().debates[scopedThreadKey(roomThreadRef)]) {
+        await stopRoomDebate(roomThreadRef);
+      }
       const startPromise = startThreadTurn({
         environmentId,
         input: {
@@ -1703,6 +1732,53 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        // Queued in order, so each speaker answers after the one before and sees its reply.
+        let roomSeated = roundTableSelections !== null;
+        for (const follower of roundTableFollowers) {
+          const followerResult = await startThreadTurn({
+            environmentId,
+            input: {
+              threadId: threadIdForSend,
+              message: {
+                messageId: newMessageId(),
+                role: "user",
+                text: follower.text,
+                attachments: [],
+              },
+              modelSelection: follower.selection,
+              runtimeMode,
+              interactionMode: DEFAULT_INTERACTION_MODE,
+              dispatchMode: "queue",
+            },
+          });
+          if (followerResult._tag === "Failure") {
+            setThreadError(
+              threadIdForSend,
+              m(msg("Some round-table models could not join this turn.")),
+            );
+            roomSeated = false;
+            break;
+          }
+        }
+        const firstSpeaker = multipleTargets[0];
+        if (roomSeated && firstSpeaker && useRoomStore.getState().debateEnabled) {
+          useRoomStore.getState().startDebate(scopedThreadKey(roomThreadRef), {
+            environmentId,
+            threadId: threadIdForSend,
+            speakers: [
+              {
+                selection: firstSpeaker.selection,
+                label: roundTableSpeakerLabel(firstSpeaker.selection, providerInstanceEntries),
+              },
+              ...roundTableFollowers.map(({ selection, label }) => ({ selection, label })),
+            ],
+            runtimeMode,
+            interactionMode: DEFAULT_INTERACTION_MODE,
+            roundLimit: useRoomStore.getState().roundLimit,
+            round: 1,
+            openingMessageId: messageIdForSend,
+          });
+        }
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,

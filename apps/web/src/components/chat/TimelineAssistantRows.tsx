@@ -31,6 +31,7 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { speakerStyle, useRunSpeaker } from "./RoomSpeaker";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -46,10 +47,19 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
       ? gt`(empty response)`
       : text;
+  const speaker = useRunSpeaker(row.message.runId);
 
   return (
     <>
-      <div className="relative min-w-0 px-1 py-0.5">
+      <div
+        data-speaker-driver={speaker?.driverKind}
+        data-room-reply={speaker ? "" : undefined}
+        style={speakerStyle(speaker)}
+        className={cn(
+          "relative min-w-0 px-1 py-0.5",
+          speaker && "border-s-2 border-(--speaker-color)/45 ps-4",
+        )}
+      >
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
         <div
           data-thread-find-text="true"

@@ -1,5 +1,15 @@
 import { useGT } from "gt-react";
-import { HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  BotIcon,
+  ClockIcon,
+  HistoryIcon,
+  PlugIcon,
+  PlusIcon,
+  SearchIcon,
+  WorkflowIcon,
+  XIcon,
+} from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -13,6 +23,7 @@ import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuItemLabel, MenuSeparator } from "../ui/menu";
+import { SidebarArtifactLibrary } from "./SidebarArtifactLibrary";
 import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
 
 export interface SidebarThreadHeaderProps {
@@ -51,6 +62,7 @@ export function SidebarThreadHeader({
   onClearSearch,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
+  const navigate = useNavigate();
   const history = useSearchQueryHistoryStore();
   const resultsVisible = isSearching && searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
@@ -60,9 +72,36 @@ export function SidebarThreadHeader({
     : gt`New thread`;
 
   return (
-    <div className="flex items-center gap-1">
-      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
-        <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+    <div data-sidebar-nav className="flex flex-col gap-0.5">
+      <SharedTooltipTrigger
+        render={
+          <SidebarNavRow
+            label={gt`New thread`}
+            disabled={newThreadDisabled}
+            onClick={onNewThread}
+            variant="outline"
+          />
+        }
+        label={
+          showNewThreadInProjectHint ? (
+            <span className="flex flex-col gap-0.5">
+              <span>{newThreadLabel}</span>
+              <span className="text-muted-foreground">
+                {newThreadInProjectShortcutLabel
+                  ? gt`New thread in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`
+                  : gt`New thread in current project: Shift+click`}
+              </span>
+            </span>
+          ) : (
+            newThreadLabel
+          )
+        }
+      >
+        <PlusIcon />
+        <span>{gt({ context: "sidebar button that starts a new thread" })`New`}</span>
+      </SharedTooltipTrigger>
+      <div className="flex h-8 min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-sidebar-foreground hover:bg-sidebar-row-hover focus-within:bg-sidebar-row-hover focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
+        <SearchIcon className="size-4 shrink-0" />
         <SidebarInput
           ref={searchInputRef}
           nativeInput
@@ -126,31 +165,53 @@ export function SidebarThreadHeader({
           </Button>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center">
-        {hasProjects ? projectScope : null}
-        <SidebarHeaderIconButton
-          label={gt`New thread`}
-          tooltip={
-            showNewThreadInProjectHint ? (
-              <span className="flex flex-col gap-0.5">
-                <span>{newThreadLabel}</span>
-                <span className="text-muted-foreground">
-                  {newThreadInProjectShortcutLabel
-                    ? gt`New thread in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`
-                    : gt`New thread in current project: Shift+click`}
-                </span>
-              </span>
-            ) : (
-              newThreadLabel
-            )
-          }
-          disabled={newThreadDisabled}
-          onClick={onNewThread}
-        >
-          <SquarePenIcon />
-        </SidebarHeaderIconButton>
-      </div>
+      {hasProjects ? projectScope : null}
+      <SidebarArtifactLibrary />
+      <SidebarNavRow
+        label={gt`Agents and models`}
+        onClick={() => void navigate({ to: "/settings/providers" })}
+      >
+        <BotIcon />
+        <span>{gt({ context: "sidebar link to the agents this app can talk to" })`Agents`}</span>
+      </SidebarNavRow>
+      <SidebarNavRow
+        label={gt`Scheduled tasks`}
+        onClick={() => void navigate({ to: "/settings/scheduled-tasks" })}
+      >
+        <ClockIcon />
+        <span>{gt({ context: "sidebar link to scheduled tasks" })`Scheduled`}</span>
+      </SidebarNavRow>
+      <SidebarNavRow label={gt`Workflows`} onClick={() => void navigate({ to: "/workflows" })}>
+        <WorkflowIcon />
+        <span>{gt`Workflows`}</span>
+      </SidebarNavRow>
+      <SidebarNavRow
+        label={gt`Tools and connectors`}
+        onClick={() => void navigate({ to: "/settings/tools" })}
+      >
+        <PlugIcon />
+        <span>{gt({ context: "sidebar link to tools and connectors" })`Tools`}</span>
+      </SidebarNavRow>
     </div>
+  );
+}
+
+/** A full-width sidebar row with an icon and a label, like the top of Claude's sidebar. */
+export function SidebarNavRow({
+  label,
+  children,
+  ...rest
+}: {
+  label: string;
+  children?: ReactNode;
+} & Omit<
+  ComponentProps<typeof SidebarMenuButton>,
+  "children" | "className" | "tooltip" | "isActive" | "aria-label"
+>) {
+  return (
+    <SidebarMenuButton type="button" aria-label={label} {...rest}>
+      {children}
+    </SidebarMenuButton>
   );
 }
 
