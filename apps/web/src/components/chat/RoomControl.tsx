@@ -2,7 +2,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ModelSelection, ProviderInstanceId, ScopedThreadRef } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, Var } from "gt-react";
-import { CheckIcon, SquareIcon, UsersRoundIcon } from "lucide-react";
+import { CheckIcon, ListChecksIcon, SquareIcon, UsersRoundIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 
 import {
@@ -10,7 +10,7 @@ import {
   isProviderInstancePickerVisible,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
-import { stopRoomDebate } from "../../roomDebate";
+import { stopRoomDebate, stopRoomDebateWithSummary } from "../../roomDebate";
 import { ROOM_ROUND_LIMITS, useRoomStore } from "../../roomStore";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
@@ -50,6 +50,12 @@ export function RoomControl({
   const roundLimit = useRoomStore((state) => state.roundLimit);
   const setDebateEnabled = useRoomStore((state) => state.setDebateEnabled);
   const setRoundLimit = useRoomStore((state) => state.setRoundLimit);
+  const rolesEnabled = useRoomStore((state) => state.rolesEnabled);
+  const setRolesEnabled = useRoomStore((state) => state.setRolesEnabled);
+  const summaryEnabled = useRoomStore((state) => state.summaryEnabled);
+  const setSummaryEnabled = useRoomStore((state) => state.setSummaryEnabled);
+  const compareEnabled = useRoomStore((state) => state.compareEnabled);
+  const setCompareEnabled = useRoomStore((state) => state.setCompareEnabled);
   const seated = selections ?? [selectedModelSelection];
   const inRoom = selections !== null && selections.length > 1;
   const entries = providerInstanceEntries.filter(
@@ -177,7 +183,31 @@ export function RoomControl({
               );
             })}
           </div>
-          <div className="border-t border-border px-4 py-3">
+          <div className="space-y-3 border-t border-border px-4 py-3">
+            <label className="flex cursor-pointer items-center justify-between gap-3">
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">
+                  <T>Give each agent a role</T>
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  <T>
+                    The first proposes, the others attack it, and the last of three or more rules.
+                  </T>
+                </span>
+              </span>
+              <Switch size="sm" checked={rolesEnabled} onCheckedChange={setRolesEnabled} />
+            </label>
+            <label className="flex cursor-pointer items-center justify-between gap-3">
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">
+                  <T>Compare answers side by side</T>
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  <T>Adds a button over the composer that lines the answers up in columns.</T>
+                </span>
+              </span>
+              <Switch size="sm" checked={compareEnabled} onCheckedChange={setCompareEnabled} />
+            </label>
             <label className="flex cursor-pointer items-center justify-between gap-3">
               <span className="min-w-0">
                 <span className="block text-sm font-medium">
@@ -209,6 +239,21 @@ export function RoomControl({
                   ))}
                 </div>
               </div>
+            ) : null}
+            {debateEnabled ? (
+              <label className="flex cursor-pointer items-center justify-between gap-3">
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">
+                    <T>Summary when it ends</T>
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    <T>
+                      One agent closes with what was agreed, what was not, and the recommendation.
+                    </T>
+                  </span>
+                </span>
+                <Switch size="sm" checked={summaryEnabled} onCheckedChange={setSummaryEnabled} />
+              </label>
             ) : null}
           </div>
         </div>
@@ -251,6 +296,15 @@ export function RoomDebateBanner({ threadRef }: { readonly threadRef: ScopedThre
           )}
         </span>
       </span>
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost"
+        onClick={() => void stopRoomDebateWithSummary(threadRef)}
+      >
+        <ListChecksIcon className="size-3" />
+        <T>Stop and summarize</T>
+      </Button>
       <Button
         type="button"
         size="xs"

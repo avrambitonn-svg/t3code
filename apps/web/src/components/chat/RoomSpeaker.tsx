@@ -242,6 +242,23 @@ export function RoomTurnDivider({
       ) : (
         <span className="truncate text-xs font-medium text-muted-foreground">{turn.speaker}</span>
       )}
+      {turn.summary ? (
+        <span
+          data-room-summary-badge
+          className="shrink-0 rounded-full border border-(--speaker-color)/50 px-1.5 py-px text-2xs font-medium text-(--speaker-color)"
+        >
+          {gt({ context: "label of the turn that sums a discussion up" })`Summary`}
+        </span>
+      ) : null}
+      {turn.role ? (
+        <span className="shrink-0 rounded-full border border-(--speaker-color)/50 px-1.5 py-px text-2xs font-medium text-(--speaker-color)">
+          {turn.role === "proposer"
+            ? gt({ context: "role of an AI agent in a debate" })`Proposer`
+            : turn.role === "critic"
+              ? gt({ context: "role of an AI agent in a debate" })`Critic`
+              : gt({ context: "role of an AI agent in a debate" })`Judge`}
+        </span>
+      ) : null}
       {round > 1 ? (
         <span className="shrink-0 rounded-full border border-border px-1.5 py-px text-2xs tabular-nums text-muted-foreground">
           {gt`Round ${{ round }}`}
