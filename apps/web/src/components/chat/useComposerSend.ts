@@ -67,7 +67,7 @@ import {
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
 import { stopRoomDebate } from "../../roomDebate";
 import { useRoomStore } from "../../roomStore";
-import { roomTurnText } from "./roomProtocol";
+import { roomRoleForSeat, roomTurnText } from "./roomProtocol";
 import { recordPromptSent } from "../GitHubStarPrompt";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
@@ -1218,17 +1218,22 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       multipleTargets.push(resolved);
     }
+    const roomRolesEnabled = useRoomStore.getState().rolesEnabled;
     const roundTableFollowers =
       roundTableSelections === null
         ? []
-        : multipleTargets.slice(1).map((target) => ({
-            selection: target.selection,
-            label: roundTableSpeakerLabel(target.selection, providerInstanceEntries),
-            text: roomTurnText(
-              roundTableSpeakerLabel(target.selection, providerInstanceEntries),
-              1,
-            ),
-          }));
+        : multipleTargets.slice(1).map((target, index) => {
+            const role = roomRolesEnabled
+              ? roomRoleForSeat(index + 1, multipleTargets.length)
+              : undefined;
+            const label = roundTableSpeakerLabel(target.selection, providerInstanceEntries);
+            return {
+              selection: target.selection,
+              label,
+              role,
+              text: roomTurnText(label, 1, role ?? null),
+            };
+          });
 
     const draftBeforePreparation = useComposerDraftStore
       .getState()
@@ -1786,8 +1791,13 @@ export function useComposerSend(input: ComposerSendInput) {
               {
                 selection: firstSpeaker.selection,
                 label: roundTableSpeakerLabel(firstSpeaker.selection, providerInstanceEntries),
+                role: roomRolesEnabled ? ("proposer" as const) : undefined,
               },
-              ...roundTableFollowers.map(({ selection, label }) => ({ selection, label })),
+              ...roundTableFollowers.map(({ selection, label, role }) => ({
+                selection,
+                label,
+                role,
+              })),
             ],
             runtimeMode,
             interactionMode: DEFAULT_INTERACTION_MODE,

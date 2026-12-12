@@ -9,6 +9,7 @@ import type {
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import type { RoomRole } from "./components/chat/roomProtocol";
 import { resolveStorage } from "./lib/storage";
 
 /** Rounds a debate may run; null keeps it going until the user returns. */
@@ -18,6 +19,8 @@ export type RoomRoundLimit = (typeof ROOM_ROUND_LIMITS)[number];
 export interface RoomSpeaker {
   readonly selection: ModelSelection;
   readonly label: string;
+  /** Set when the room gives out roles. */
+  readonly role?: RoomRole | undefined;
 }
 
 /** A debate in progress in one thread. It lives in memory: a reload ends it. */
@@ -38,6 +41,15 @@ interface RoomStore {
   /** Whether a room keeps debating after every model answered once. */
   readonly debateEnabled: boolean;
   readonly roundLimit: RoomRoundLimit;
+  /** Whether seats get roles: the first proposes, the others attack, the last of three rules. */
+  readonly rolesEnabled: boolean;
+  /** Whether a finished debate closes with one speaker's summary. */
+  readonly summaryEnabled: boolean;
+  /** Whether a room offers the side-by-side view of its answers. */
+  readonly compareEnabled: boolean;
+  readonly setRolesEnabled: (enabled: boolean) => void;
+  readonly setSummaryEnabled: (enabled: boolean) => void;
+  readonly setCompareEnabled: (enabled: boolean) => void;
   readonly debates: Readonly<Record<string, RoomDebate>>;
   readonly setDebateEnabled: (enabled: boolean) => void;
   readonly setRoundLimit: (limit: RoomRoundLimit) => void;
@@ -51,6 +63,12 @@ export const useRoomStore = create<RoomStore>()(
     (set) => ({
       debateEnabled: false,
       roundLimit: 10,
+      rolesEnabled: false,
+      summaryEnabled: true,
+      compareEnabled: false,
+      setRolesEnabled: (rolesEnabled) => set({ rolesEnabled }),
+      setSummaryEnabled: (summaryEnabled) => set({ summaryEnabled }),
+      setCompareEnabled: (compareEnabled) => set({ compareEnabled }),
       debates: {},
       setDebateEnabled: (debateEnabled) => set({ debateEnabled }),
       setRoundLimit: (roundLimit) => set({ roundLimit }),
@@ -73,7 +91,13 @@ export const useRoomStore = create<RoomStore>()(
       storage: createJSONStorage(() =>
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
-      partialize: (state) => ({ debateEnabled: state.debateEnabled, roundLimit: state.roundLimit }),
+      partialize: (state) => ({
+        debateEnabled: state.debateEnabled,
+        roundLimit: state.roundLimit,
+        rolesEnabled: state.rolesEnabled,
+        summaryEnabled: state.summaryEnabled,
+        compareEnabled: state.compareEnabled,
+      }),
     },
   ),
 );

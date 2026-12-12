@@ -3,7 +3,12 @@ import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
-import { parseRoomTurn, ROOM_CONSENSUS_MARK, roomTurnText } from "./components/chat/roomProtocol";
+import {
+  parseRoomTurn,
+  ROOM_CONSENSUS_MARK,
+  roomSummaryText,
+  roomTurnText,
+} from "./components/chat/roomProtocol";
 import { newMessageId } from "./lib/utils";
 import { useRoomStore, type RoomDebate } from "./roomStore";
 import { appAtomRegistry } from "./rpc/atomRegistry";
@@ -83,6 +88,41 @@ export async function stopRoomDebate(
   }
 }
 
+/** Hands the floor to one speaker for the closing summary: the judge when there is one. */
+export async function queueRoomSummary(debate: RoomDebate): Promise<void> {
+  const speaker =
+    debate.speakers.find((candidate) => candidate.role === "judge") ?? debate.speakers[0];
+  if (!speaker) return;
+  await runAtomCommand(
+    appAtomRegistry,
+    threadEnvironment.startTurn,
+    {
+      environmentId: debate.environmentId,
+      input: {
+        threadId: debate.threadId,
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          text: roomSummaryText(speaker.label),
+          attachments: [],
+        },
+        modelSelection: speaker.selection,
+        runtimeMode: debate.runtimeMode,
+        interactionMode: debate.interactionMode,
+        dispatchMode: "queue",
+      },
+    },
+    { reportFailure: false },
+  );
+}
+
+/** Stops a debate where it stands and asks for the summary of what was said so far. */
+export async function stopRoomDebateWithSummary(ref: ScopedThreadRef): Promise<void> {
+  const debate = useRoomStore.getState().debates[scopedThreadKey(ref)];
+  await stopRoomDebate(ref, { interrupt: true });
+  if (debate) await queueRoomSummary(debate);
+}
+
 /** Queues the next round once every speaker of the current one finished. */
 export async function advanceRoomDebate(
   threadKey: string,
@@ -110,6 +150,7 @@ export async function advanceRoomDebate(
     roundReachedConsensus(debate, ref, runs)
   ) {
     useRoomStore.getState().endDebate(threadKey);
+    if (useRoomStore.getState().summaryEnabled) await queueRoomSummary(debate);
     return;
   }
 
@@ -127,7 +168,7 @@ export async function advanceRoomDebate(
           message: {
             messageId: newMessageId(),
             role: "user",
-            text: roomTurnText(speaker.label, round),
+            text: roomTurnText(speaker.label, round, speaker.role ?? null),
             attachments: [],
           },
           modelSelection: speaker.selection,

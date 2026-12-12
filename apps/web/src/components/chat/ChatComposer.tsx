@@ -296,6 +296,7 @@ import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
 import { Button } from "../ui/button";
 import { RoundTableOrderStrip } from "./RoundTableOrderStrip";
 import { RoomControl, RoomDebateBanner } from "./RoomControl";
+import { RoomCompareButton } from "./RoomCompare";
 import { closeOpenPopups } from "../ui/open-popups";
 import { Spinner } from "../ui/spinner";
 import { useManagedPolicy } from "../../state/managedPolicy";
@@ -4739,6 +4740,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
               <RoomDebateBanner
                 threadRef={activeThreadId ? scopeThreadRef(environmentId, activeThreadId) : null}
+              />
+
+              <RoomCompareButton
+                threadRef={activeThreadId ? scopeThreadRef(environmentId, activeThreadId) : null}
+                providerInstanceEntries={providerInstanceEntries}
+                onContinueFrom={(text) => void insertComposerTextAtEnd(text)}
               />
 
               {multipleModelSelections !== null && multipleModelSelections.length > 1 ? (

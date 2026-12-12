@@ -13,7 +13,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, ReplyIcon } from "lucide-react";
+import { GitForkIcon, ListChecksIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -32,6 +32,7 @@ import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./time
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { speakerStyle, useRunSpeaker } from "./RoomSpeaker";
+import { stripRoomSummaryMark } from "./roomProtocol";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -48,19 +49,30 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
       ? gt`(empty response)`
       : text;
   const speaker = useRunSpeaker(row.message.runId);
+  const summaryText = stripRoomSummaryMark(messageText);
+  const shownText = summaryText ?? messageText;
 
   return (
     <>
       <div
         data-speaker-driver={speaker?.driverKind}
         data-room-reply={speaker ? "" : undefined}
+        data-room-summary={summaryText === null ? undefined : ""}
         style={speakerStyle(speaker)}
         className={cn(
           "relative min-w-0 px-1 py-0.5",
           speaker && "border-s-2 border-(--speaker-color)/45 ps-4",
+          summaryText !== null &&
+            "rounded-xl border border-(--speaker-color)/45 bg-(--speaker-color)/6 px-4 py-3",
         )}
       >
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+        {summaryText === null ? null : (
+          <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-(--speaker-color)">
+            <ListChecksIcon className="size-3.5" />
+            <T>Room summary</T>
+          </div>
+        )}
         <div
           data-thread-find-text="true"
           ref={readAloudHighlightRoot(readAloudId)}
@@ -80,7 +92,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             listRef={ctx.listRef}
           >
             <ChatMarkdown
-              text={messageText}
+              text={shownText}
               renderInsights
               previewMarkdownFences
               cwd={ctx.markdownCwd}
@@ -92,7 +104,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               threadRef={ctx.threadRef ?? undefined}
               isStreaming={Boolean(row.message.streaming)}
               streamingId={row.message.id}
-              lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
+              lineBreaks={shouldPreserveAssistantLineBreaks(shownText)}
               skills={ctx.skills}
               headingLevelOffset={MESSAGE_HEADING_LEVEL}
               onUseArtifactTemplate={ctx.onUseArtifactTemplate}

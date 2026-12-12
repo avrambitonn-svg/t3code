@@ -23303,5 +23303,28 @@
   "cd511f4382e30ad6": "Agents",
   "273a85ba0461d0f7": "Scheduled",
   "c790b3c354861cd4": "Tools and connectors",
-  "3b095f163220f6e8": "Tools"
+  "3b095f163220f6e8": "Tools",
+  "713e91ec252c0190": [
+    "Continue from the answer of ",
+    [
+      "name"
+    ],
+    " and set the other answers aside. "
+  ],
+  "ddbe75c136bc15b9": "No answers to compare yet. Send a message to the room first.",
+  "9c04dd4eecf8884f": "Continue from this one",
+  "e4d3405915b45603": "Compare answers",
+  "e7d39daf69fa3984": "Answers side by side",
+  "a7a39e640c470eb1": "Give each agent a role",
+  "c24e8b9896721616": "The first proposes, the others attack it, and the last of three or more rules.",
+  "98d100684b86b6e8": "Compare answers side by side",
+  "c9531b725cbe2470": "Adds a button over the composer that lines the answers up in columns.",
+  "e0a6caeec518ff61": "Summary when it ends",
+  "534784beada6e4c9": "One agent closes with what was agreed, what was not, and the recommendation.",
+  "6544ebd3cbdbbb5e": "Stop and summarize",
+  "c8c6b825794dd374": "Summary",
+  "e19b10d09f929295": "Proposer",
+  "3225d1ef7ef3cef6": "Critic",
+  "2be395188880c6e5": "Judge",
+  "1341e3d63c152da8": "Room summary"
 }
