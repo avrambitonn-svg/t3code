@@ -9,6 +9,8 @@ import {
   CopyIcon,
   DownloadIcon,
   EyeIcon,
+  PinIcon,
+  PinOffIcon,
   RotateCwIcon,
   ShapesIcon,
 } from "lucide-react";
@@ -18,6 +20,8 @@ import { buildArtifactDocument } from "../../artifacts/artifactPreview";
 import {
   artifactFileName,
   extractArtifacts,
+  resolveWorkingArtifact,
+  workingArtifactRef,
   withDraft,
   type Artifact,
   type ArtifactDraft,
@@ -26,9 +30,11 @@ import {
 import { useArtifactStore } from "../../artifacts/artifactStore";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useTheme } from "../../hooks/useTheme";
-import { useQuietThreadProjection } from "../../state/entities";
+import { useQuietThreadProjection, useTimelineVisibleTurnItems } from "../../state/entities";
+import { useMessageHistory } from "../chat/citationProcedure";
+import { ArtifactText } from "./ArtifactText";
+import { useWorkingArtifact } from "./useWorkingArtifact";
 import { cn } from "~/lib/utils";
-import ChatMarkdown from "../ChatMarkdown";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
@@ -53,7 +59,7 @@ type FrameState = { readonly url: string } | { readonly error: string } | null;
 
 /** Runs one version of an artifact in a sandboxed frame. Remount it to run the version again. */
 function ArtifactFrame(props: {
-  readonly kind: ArtifactKind;
+  readonly kind: Exclude<ArtifactKind, "markdown">;
   readonly code: string;
   readonly language: string;
   readonly title: string;
@@ -115,19 +121,82 @@ export function ArtifactPanel({ threadRef }: { readonly threadRef: ScopedThreadR
   const threadKey = scopedThreadKey(threadRef);
   const selected = useArtifactStore((state) => state.selected[threadKey] ?? null);
   const select = useArtifactStore((state) => state.select);
-  const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
+  const items = useTimelineVisibleTurnItems(threadRef);
+  const working = useQuietThreadProjection(threadRef)?.projection.thread.workingArtifact;
+  const { canOperate, saving, save } = useWorkingArtifact(threadRef);
   const { resolvedTheme } = useTheme();
-  const [view, setView] = useState<"preview" | "code">("preview");
   const [runCount, setRunCount] = useState(0);
   const { copyToClipboard, isCopied } = useCopyToClipboard({ timeout: 1200 });
-
-  const scanned = extractArtifacts(
-    (projection?.messages ?? [])
-      .filter((message) => message.role === "assistant")
-      .map((message) => message.text),
+  const request = selected && "citation" in selected ? selected : null;
+  const [mode, setMode] = useState<{ key: string | undefined; view: "preview" | "code" } | null>(
+    null,
   );
+  const setView = (view: "preview" | "code") => setMode({ key: request?.key, view });
+  const citation = request?.citation;
+  const ref = citation?.artifact
+    ? { messageId: citation.messageId, ...citation.artifact }
+    : selected
+      ? null
+      : working;
+  const messages = items.flatMap(({ item }) =>
+    item.type === "assistant_message" && !item.streaming
+      ? [{ id: item.messageId, text: item.text }]
+      : [],
+  );
+  const resolved = ref ? resolveWorkingArtifact(messages, ref) : null;
+  const history = useMessageHistory(
+    ref && !resolved
+      ? {
+          ...threadRef,
+          key: request?.key ?? "working",
+          messageId: ref.messageId,
+        }
+      : null,
+  );
+
+  // Never fall back to a lookalike or the latest reply when asked for a specific version.
+  if (ref && !resolved) {
+    return (
+      <div
+        data-artifact-panel
+        role="status"
+        className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center text-sm"
+      >
+        {history._tag === "loading" ? (
+          <Spinner className="size-4" />
+        ) : (
+          <>
+            <T>This version is unavailable or its source has changed.</T>
+            {request ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => select(threadKey, null)}
+              >
+                <T>Back to artifacts</T>
+              </Button>
+            ) : canOperate ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={saving}
+                onClick={() => void save(null)}
+              >
+                <T>Unpin version</T>
+              </Button>
+            ) : null}
+          </>
+        )}
+      </div>
+    );
+  }
+
+  const chosen = selected && "code" in selected ? selected : resolved;
+  const scanned = extractArtifacts(messages, chosen ?? undefined);
   const newest = scanned.at(-1);
-  const draft = selected ?? (newest ? draftOf(newest, newest.versions.length - 1) : null);
+  const draft = chosen ?? (newest ? draftOf(newest, newest.versions.length - 1) : null);
 
   if (!draft) {
     return (
@@ -141,8 +210,7 @@ export function ArtifactPanel({ threadRef }: { readonly threadRef: ScopedThreadR
         </p>
         <p className="max-w-xs text-xs text-muted-foreground">
           <T>
-            Ask for a web page, an SVG image or a React component. It opens here, live, next to the
-            conversation.
+            Open an answer as a document or ask for a web page, an SVG image or a React component.
           </T>
         </p>
       </div>
@@ -150,6 +218,21 @@ export function ArtifactPanel({ threadRef }: { readonly threadRef: ScopedThreadR
   }
 
   const { artifacts, artifact, version } = withDraft(scanned, draft);
+  const source = workingArtifactRef(draft);
+  const bound = source && (resolved || resolveWorkingArtifact(messages, source)) ? source : null;
+  const pinned =
+    bound &&
+    working &&
+    bound.messageId === working.messageId &&
+    bound.fence === working.fence &&
+    bound.digest === working.digest;
+  // A citation can show a document or source, never run an executable preview on arrival.
+  const view =
+    mode && mode.key === request?.key
+      ? mode.view
+      : citation?.artifact && artifact.kind !== "markdown"
+        ? "code"
+        : (citation?.artifact?.view ?? "preview");
   const versionCount = artifact.versions.length;
   const versionNumber = version + 1;
   const Icon = ARTIFACT_KIND_ICON[artifact.kind];
@@ -157,14 +240,20 @@ export function ArtifactPanel({ threadRef }: { readonly threadRef: ScopedThreadR
     const target = draftOf(artifact, next);
     if (target) select(threadKey, target);
   };
-  const copyLabel = isCopied ? gt`Copied` : gt`Copy code`;
+  const copyLabel = isCopied
+    ? gt`Copied`
+    : artifact.kind === "markdown"
+      ? gt`Copy text`
+      : gt`Copy code`;
 
   return (
     <div data-artifact-panel className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-2">
+      <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2">
         <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.7} />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{artifact.title}</div>
+          <div dir="auto" className="truncate text-sm font-medium">
+            {artifact.title}
+          </div>
           <div className="truncate text-2xs text-muted-foreground">
             <ArtifactKindLabel kind={artifact.kind} />
           </div>
@@ -201,6 +290,39 @@ export function ArtifactPanel({ threadRef }: { readonly threadRef: ScopedThreadR
             </Button>
           </div>
         ) : null}
+        {bound && canOperate ? (
+          <Button
+            type="button"
+            size="xs"
+            variant={pinned ? "secondary" : "outline"}
+            aria-pressed={Boolean(pinned)}
+            disabled={saving}
+            onClick={() =>
+              void save(pinned ? null : bound).then((saved) => {
+                if (
+                  saved &&
+                  (useArtifactStore.getState().selected[threadKey] ?? null) === selected
+                ) {
+                  select(threadKey, pinned ? draft : null);
+                }
+              })
+            }
+          >
+            {pinned ? (
+              <>
+                <PinOffIcon className="size-3.5" />
+                <T>Unpin version</T>
+              </>
+            ) : (
+              <>
+                <PinIcon className="size-3.5" />
+                <T>Pin version</T>
+              </>
+            )}
+          </Button>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-border px-2 py-1.5">
         <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-input/40 p-0.5">
           <Button
             type="button"
@@ -220,27 +342,33 @@ export function ArtifactPanel({ threadRef }: { readonly threadRef: ScopedThreadR
             onClick={() => setView("code")}
           >
             <CodeIcon className="size-3.5" />
-            <T context="show the artifact's source">Code</T>
+            {artifact.kind === "markdown" ? (
+              <T>Source</T>
+            ) : (
+              <T context="show the artifact's source">Code</T>
+            )}
           </Button>
         </div>
         <div className="flex shrink-0 items-center">
-          <SharedTooltipTrigger
-            label={gt`Run again`}
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={gt`Run again`}
-                onClick={() => {
-                  setView("preview");
-                  setRunCount((count) => count + 1);
-                }}
-              />
-            }
-          >
-            <RotateCwIcon className="size-3.5" />
-          </SharedTooltipTrigger>
+          {artifact.kind !== "markdown" ? (
+            <SharedTooltipTrigger
+              label={gt`Run again`}
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={gt`Run again`}
+                  onClick={() => {
+                    setView("preview");
+                    setRunCount((count) => count + 1);
+                  }}
+                />
+              }
+            >
+              <RotateCwIcon className="size-3.5" />
+            </SharedTooltipTrigger>
+          ) : null}
           <SharedTooltipTrigger
             label={copyLabel}
             render={
@@ -311,7 +439,7 @@ export function ArtifactPanel({ threadRef }: { readonly threadRef: ScopedThreadR
         </div>
       ) : null}
       <div className="min-h-0 flex-1">
-        {view === "preview" ? (
+        {view === "preview" && artifact.kind !== "markdown" ? (
           <ArtifactFrame
             key={`${artifact.key}:${version}:${runCount}`}
             kind={artifact.kind}
@@ -321,12 +449,15 @@ export function ArtifactPanel({ threadRef }: { readonly threadRef: ScopedThreadR
             dark={resolvedTheme === "dark"}
           />
         ) : (
-          <div data-artifact-code className="h-full overflow-auto px-3 py-2">
-            <ChatMarkdown
-              text={`\`\`\`\`${draft.language}\n${draft.code}\n\`\`\`\``}
-              cwd={undefined}
-            />
-          </div>
+          <ArtifactText
+            key={`${source?.messageId}:${source?.fence}:${source?.digest}:${view}:${request?.key}`}
+            threadRef={threadRef}
+            version={canOperate ? bound : null}
+            text={draft.code}
+            language={draft.language}
+            view={view}
+            citation={citation?.artifact?.view === view ? citation : null}
+          />
         )}
       </div>
     </div>

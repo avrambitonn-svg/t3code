@@ -1,8 +1,23 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type {
+  MessageId,
+  ResponseContextRecord,
+  ScopedThreadRef,
+  TurnItemId,
+} from "@t3tools/contracts";
+import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { T, useGT } from "gt-react";
-import { ArrowRightIcon, Columns3Icon } from "lucide-react";
+import { ArrowRightIcon, Columns3Icon, PinIcon, QuoteIcon } from "lucide-react";
 import { type CSSProperties, useState } from "react";
 
+import { assistantCitationNavigation } from "../../lib/assistantCitationNavigation";
+import { answerDraft, workingArtifactRef } from "../../artifacts/artifacts";
+import { useArtifactStore } from "../../artifacts/artifactStore";
+import { useRightPanelStore } from "../../rightPanelStore";
+import { captureAssistantMessageOpening } from "../../lib/assistantTextSelection";
+import { responseContextRecord } from "../../lib/composerContextRecords";
+import { useWorkingArtifact } from "../artifacts/useWorkingArtifact";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { useRoomStore } from "../../roomStore";
 import { useQuietThreadProjection } from "../../state/entities";
@@ -15,6 +30,8 @@ import { parseRoomTurn, speakerColor, stripRoomSummaryMark } from "./roomProtoco
 
 interface ComparedAnswer {
   readonly key: string;
+  readonly id: MessageId;
+  readonly itemId: TurnItemId;
   readonly entry: ProviderInstanceEntry | undefined;
   readonly providerName: string;
   readonly modelName: string;
@@ -28,7 +45,7 @@ function useComparedAnswers(
 ): ReadonlyArray<ComparedAnswer> {
   const structure = useQuietThreadProjection(threadRef);
   if (!structure) return [];
-  const { messages, runs } = structure.projection;
+  const { messages, runs, visibleTurnItems } = structure.projection;
   const ownMessages = new Set(
     messages
       .filter((message) => message.role === "user" && parseRoomTurn(message.text) === null)
@@ -43,6 +60,11 @@ function useComparedAnswers(
       (message) => message.role === "assistant" && message.runId === run.id,
     );
     if (!reply || reply.text.trim().length === 0) continue;
+    const source = visibleTurnItems.find(
+      ({ item }) =>
+        item.type === "assistant_message" && item.messageId === reply.id && !item.streaming,
+    );
+    if (!source) continue;
     // The summary speaks for the room, not for one seat.
     if (stripRoomSummaryMark(reply.text) !== null) continue;
     const slug = run.modelSelection.model;
@@ -54,6 +76,8 @@ function useComparedAnswers(
     bySpeaker.delete(key);
     bySpeaker.set(key, {
       key,
+      id: reply.id,
+      itemId: source.sourceItemId,
       entry,
       providerName: entry?.displayName ?? run.providerInstanceId,
       modelName: model && entry ? getTriggerDisplayModelName(model, entry.driverKind) : slug,
@@ -66,13 +90,36 @@ function useComparedAnswers(
 function RoomCompareColumns({
   threadRef,
   providerInstanceEntries,
+  canContinue,
   onContinueFrom,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
-  readonly onContinueFrom: (name: string) => void;
+  readonly canContinue: boolean;
+  readonly onContinueFrom: (name: string, response: ResponseContextRecord) => void;
 }) {
   const answers = useComparedAnswers(threadRef, providerInstanceEntries);
+  const { canOperate, saving, save } = useWorkingArtifact(threadRef);
+  const choose = async (answer: ComparedAnswer) => {
+    const ref = workingArtifactRef(answerDraft(answer));
+    const opening = captureAssistantMessageOpening(null, answer.text);
+    if (!ref || !opening || !(await save(ref))) return;
+    useArtifactStore.getState().select(scopedThreadKey(threadRef), null);
+    onContinueFrom(
+      answer.modelName,
+      responseContextRecord({
+        citation: {
+          version: 1,
+          ...threadRef,
+          messageId: ref.messageId,
+          ...opening,
+          artifact: { fence: ref.fence, digest: ref.digest, view: "code" },
+        },
+        itemId: answer.itemId,
+        subagents: [],
+      }),
+    );
+  };
   if (answers.length === 0) {
     return (
       <p className="px-6 pb-6 text-sm text-muted-foreground">
@@ -117,7 +164,8 @@ function RoomCompareColumns({
               size="sm"
               variant="outline"
               className="w-full"
-              onClick={() => onContinueFrom(answer.modelName)}
+              disabled={!canContinue || !canOperate || saving}
+              onClick={() => void choose(answer)}
             >
               <T>Continue from this one</T>
               <ArrowRightIcon className="size-3.5 rtl:-scale-x-100" />
@@ -129,27 +177,71 @@ function RoomCompareColumns({
   );
 }
 
-/** Over the composer, only when the room's compare mode is on: opens the answers in columns. */
+/** Return to the last review separately from the version chosen for the room. */
 export function RoomCompareButton({
   threadRef,
   providerInstanceEntries,
+  canContinue,
   onContinueFrom,
 }: {
   readonly threadRef: ScopedThreadRef | null;
   readonly providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
-  readonly onContinueFrom: (text: string) => void;
+  readonly canContinue: boolean;
+  readonly onContinueFrom: (text: string, response: ResponseContextRecord) => boolean;
 }) {
   const gt = useGT();
   const compareEnabled = useRoomStore((state) => state.compareEnabled);
   const [open, setOpen] = useState(false);
-  if (!compareEnabled || !threadRef) return null;
+  const navigate = useNavigate();
+  const projection = useQuietThreadProjection(threadRef)?.projection;
+  const working = projection?.thread.workingArtifact;
+  if (!threadRef) return null;
+  const lastQuote = projection?.messages.findLast(
+    (message) => message.role === "user" && message.text.includes("[Assistant quote]("),
+  );
+  const review =
+    lastQuote &&
+    collectAssistantCitations(lastQuote.text).findLast(
+      ({ citation }) =>
+        citation.artifact &&
+        citation.threadId === threadRef.threadId &&
+        citation.environmentId === threadRef.environmentId,
+    )?.citation;
+  if (!compareEnabled && !working && !review) return null;
   return (
     <>
-      <div data-room-compare-bar className="flex px-3 pt-2">
-        <Button type="button" size="xs" variant="outline" onClick={() => setOpen(true)}>
-          <Columns3Icon className="size-3" />
-          <T>Compare answers</T>
-        </Button>
+      <div data-room-compare-bar className="flex flex-wrap gap-1 px-3 pt-2">
+        {working ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => {
+              useArtifactStore.getState().select(scopedThreadKey(threadRef), null);
+              useRightPanelStore.getState().open(threadRef, "artifact");
+            }}
+          >
+            <PinIcon className="size-3" />
+            <T>Working version</T>
+          </Button>
+        ) : null}
+        {review ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => void navigate(assistantCitationNavigation(review, null))}
+          >
+            <QuoteIcon className="size-3" />
+            <T>Return to passage</T>
+          </Button>
+        ) : null}
+        {compareEnabled ? (
+          <Button type="button" size="xs" variant="outline" onClick={() => setOpen(true)}>
+            <Columns3Icon className="size-3" />
+            <T>Compare answers</T>
+          </Button>
+        ) : null}
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogPopup className="sm:max-w-6xl">
@@ -163,11 +255,15 @@ export function RoomCompareButton({
               <RoomCompareColumns
                 threadRef={threadRef}
                 providerInstanceEntries={providerInstanceEntries}
-                onContinueFrom={(name) => {
-                  setOpen(false);
-                  onContinueFrom(
-                    gt`Continue from the answer of ${{ name }} and set the other answers aside. `,
-                  );
+                canContinue={canContinue}
+                onContinueFrom={(name, response) => {
+                  if (
+                    onContinueFrom(
+                      gt`Continue from the answer of ${{ name }} and set the other answers aside. `,
+                      response,
+                    )
+                  )
+                    setOpen(false);
                 }}
               />
             ) : null}
