@@ -43,6 +43,9 @@ const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
 );
 const DiffPanel = lazy(() => import("../DiffPanel"));
+const ArtifactPanel = lazy(() =>
+  import("../artifacts/ArtifactPanel").then((module) => ({ default: module.ArtifactPanel })),
+);
 const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
@@ -261,6 +264,12 @@ export function RightPanelSurfaceContent(props: {
       return (
         <Suspense fallback={null}>
           <ThreadPullRequestsPanel threadRef={threadRef} />
+        </Suspense>
+      );
+    case "artifact":
+      return (
+        <Suspense fallback={null}>
+          <ArtifactPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />
         </Suspense>
       );
     case "subagents":

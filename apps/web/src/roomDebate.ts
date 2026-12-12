@@ -1,0 +1,157 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+
+import { parseRoomTurn, ROOM_CONSENSUS_MARK, roomTurnText } from "./components/chat/roomProtocol";
+import { newMessageId } from "./lib/utils";
+import { useRoomStore, type RoomDebate } from "./roomStore";
+import { appAtomRegistry } from "./rpc/atomRegistry";
+import { environmentThreadDetails, threadEnvironment } from "./state/threads";
+
+type Projection = EnvironmentThreadStructure["projection"];
+type Run = Projection["runs"][number];
+
+const SETTLED_BADLY = new Set<Run["status"]>(["failed", "interrupted", "cancelled", "rolled_back"]);
+
+/** Threads whose next round is being queued right now. */
+const queuing = new Set<string>();
+
+function debateRuns(debate: RoomDebate, projection: Projection): ReadonlyArray<Run> {
+  const opening = projection.runs.find((run) => run.userMessageId === debate.openingMessageId);
+  if (!opening) return [];
+  return projection.runs.filter((run) => run.ordinal >= opening.ordinal);
+}
+
+function queuedRoomRuns(projection: Projection): ReadonlyArray<Run> {
+  const handOffs = new Set(
+    projection.messages
+      .filter((message) => message.role === "user" && parseRoomTurn(message.text) !== null)
+      .map((message) => message.id),
+  );
+  return projection.runs.filter(
+    (run) => run.status === "queued" && handOffs.has(run.userMessageId),
+  );
+}
+
+/** Whether every speaker closed its last turn by saying nothing is left to add. */
+function roundReachedConsensus(
+  debate: RoomDebate,
+  ref: ScopedThreadRef,
+  runs: ReadonlyArray<Run>,
+): boolean {
+  if (debate.round < 2) return false;
+  const live = appAtomRegistry.get(environmentThreadDetails.threadAtom(ref));
+  if (!live) return false;
+  const lastRound = runs.slice(-debate.speakers.length);
+  return lastRound.every((run) => {
+    const replies = live.projection.messages.filter(
+      (message) => message.role === "assistant" && message.runId === run.id,
+    );
+    const last = replies.at(-1);
+    return last !== undefined && last.text.includes(ROOM_CONSENSUS_MARK);
+  });
+}
+
+/**
+ * Ends a room's debate: nothing more is queued, and the hand-offs still waiting are cancelled so
+ * no speaker starts after the user came back.
+ */
+export async function stopRoomDebate(
+  ref: ScopedThreadRef,
+  options: { readonly interrupt?: boolean } = {},
+): Promise<void> {
+  const threadKey = scopedThreadKey(ref);
+  useRoomStore.getState().endDebate(threadKey);
+  const structure = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(ref));
+  const waiting = structure ? queuedRoomRuns(structure.projection) : [];
+  for (const run of waiting) {
+    await runAtomCommand(
+      appAtomRegistry,
+      threadEnvironment.cancelQueuedRun,
+      { environmentId: ref.environmentId, input: { threadId: ref.threadId, runId: run.id } },
+      { reportFailure: false },
+    );
+  }
+  if (options.interrupt) {
+    await runAtomCommand(
+      appAtomRegistry,
+      threadEnvironment.interruptTurn,
+      { environmentId: ref.environmentId, input: { threadId: ref.threadId } },
+      { reportFailure: false },
+    );
+  }
+}
+
+/** Queues the next round once every speaker of the current one finished. */
+export async function advanceRoomDebate(
+  threadKey: string,
+  structure: EnvironmentThreadStructure | null,
+): Promise<void> {
+  const debate = useRoomStore.getState().debates[threadKey];
+  if (!debate || !structure || queuing.has(threadKey)) return;
+  const ref = scopeThreadRef(debate.environmentId, debate.threadId);
+  const runs = debateRuns(debate, structure.projection);
+  if (runs.length === 0) return;
+  if (runs.some((run) => SETTLED_BADLY.has(run.status))) {
+    await stopRoomDebate(ref);
+    return;
+  }
+  const expected = debate.round * debate.speakers.length;
+  const finished = runs.filter((run) => run.status === "completed").length;
+  if (runs.length < expected || finished < runs.length) return;
+  // A message the user sent in between takes the floor: the debate is over.
+  if (runs.length > expected) {
+    useRoomStore.getState().endDebate(threadKey);
+    return;
+  }
+  if (
+    (debate.roundLimit !== null && debate.round >= debate.roundLimit) ||
+    roundReachedConsensus(debate, ref, runs)
+  ) {
+    useRoomStore.getState().endDebate(threadKey);
+    return;
+  }
+
+  queuing.add(threadKey);
+  const round = debate.round + 1;
+  let queuedAll = true;
+  for (const speaker of debate.speakers) {
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      threadEnvironment.startTurn,
+      {
+        environmentId: debate.environmentId,
+        input: {
+          threadId: debate.threadId,
+          message: {
+            messageId: newMessageId(),
+            role: "user",
+            text: roomTurnText(speaker.label, round),
+            attachments: [],
+          },
+          modelSelection: speaker.selection,
+          runtimeMode: debate.runtimeMode,
+          interactionMode: debate.interactionMode,
+          dispatchMode: "queue",
+        },
+      },
+      { reportFailure: false },
+    );
+    if (result._tag === "Failure") {
+      queuedAll = false;
+      break;
+    }
+  }
+  queuing.delete(threadKey);
+  if (!queuedAll) {
+    await stopRoomDebate(ref);
+    return;
+  }
+  // The debate may have been stopped while the round was being queued.
+  if (useRoomStore.getState().debates[threadKey]) {
+    useRoomStore.getState().updateDebate(threadKey, (current) => ({ ...current, round }));
+  } else {
+    await stopRoomDebate(ref);
+  }
+}

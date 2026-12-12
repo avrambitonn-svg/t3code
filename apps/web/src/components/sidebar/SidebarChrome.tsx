@@ -1,8 +1,14 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  ChevronsUpDownIcon,
+  SettingsIcon,
+  UserIcon,
+} from "lucide-react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
@@ -19,12 +25,11 @@ import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
 import {
-  resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
   SidebarStageBackdrop,
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
-import { Badge } from "../ui/badge";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Button } from "../ui/button";
 import {
   SidebarFooter,
@@ -58,10 +63,6 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
     stageLabel,
     environmentIdentificationMode,
   );
-  const pillLabel =
-    environmentIdentificationMode === "pill"
-      ? resolveEnvironmentIdentificationPillLabel(stageLabel)
-      : null;
 
   return (
     <div
@@ -79,8 +80,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
         />
       </div>
       <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
-        <div className="flex shrink-0 items-center gap-1">
-          <SidebarBrand onBackdrop={backdropVariant !== null} />
+        <div className="ml-[var(--workspace-titlebar-content-left)] flex shrink-0 items-center gap-1">
           {isElectron ? (
             <div className="hidden items-center md:flex">
               <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
@@ -88,13 +88,6 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
             </div>
           ) : null}
         </div>
-        {pillLabel ? (
-          <div className="ml-1 flex h-7 items-center">
-            <Badge data-environment-identification="pill" size="sm" variant="secondary">
-              {pillLabel}
-            </Badge>
-          </div>
-        ) : null}
       </div>
     </div>
   );
@@ -171,22 +164,6 @@ function HistoryNavigationButton({
   );
 }
 
-function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
-  const gt = useGT();
-  return (
-    <Link
-      aria-label={gt`T3 Code home`}
-      className={cn(
-        "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
-        onBackdrop ? "text-white" : "text-foreground",
-      )}
-      to="/"
-    >
-      <SidebarBrandMark onBackdrop={onBackdrop} />
-    </Link>
-  );
-}
-
 function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
   return (
     <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
@@ -201,29 +178,6 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
         {"Code"}
       </span>
     </span>
-  );
-}
-
-function SidebarUtilityItem({
-  icon,
-  label,
-  onClick,
-}: {
-  icon: ReactNode;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <SidebarMenuItem className="shrink-0">
-      <SharedTooltipTrigger
-        render={
-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
-            {icon}
-          </SidebarMenuButton>
-        }
-        label={label}
-      />
-    </SidebarMenuItem>
   );
 }
 
@@ -284,44 +238,48 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           </SidebarMenuButton>
         </SidebarMenuItem>
       ) : (
-        <>
-          <SidebarUtilityItem
-            icon={
-              <>
-                <SettingsIcon />
+        <SidebarMenuItem className="min-w-0 flex-1">
+          <Menu>
+            <MenuTrigger
+              render={<SidebarMenuButton size="lg" aria-label={gt`Account and settings`} />}
+            >
+              <span className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground">
+                <UserIcon className="size-4" />
                 {hasMcpFailures ? (
-                  <span
-                    aria-hidden
-                    className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
-                  />
+                  <span aria-hidden className="absolute end-0 top-0 size-2 rounded-full bg-warning ring-2 ring-sidebar" />
                 ) : null}
-              </>
-            }
-            label={gt`Settings`}
-            onClick={handleSettingsClick}
-          />
-          {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
-            <SidebarUtilityItem
-              icon={<PullRequestGlyph.pullRequest />}
-              label={gt`Pull requests`}
-              onClick={handlePullRequestsClick}
-            />
-          ) : null}
-          {issuesSupported && !hiddenEntries.includes("issues") ? (
-            <SidebarUtilityItem
-              icon={<IssueGlyph.issue />}
-              label={gt({ context: "sidebar link to the list of issues" })`Issues`}
-              onClick={handleIssuesClick}
-            />
-          ) : null}
-          {!hiddenEntries.includes("usage") ? (
-            <SidebarUtilityItem
-              icon={<ChartNoAxesColumnIcon />}
-              label={gt`Usage`}
-              onClick={handleUsageClick}
-            />
-          ) : null}
-        </>
+              </span>
+              <span className="min-w-0 flex-1 truncate text-start">
+                <T>Account</T>
+              </span>
+              <ChevronsUpDownIcon className="size-4 shrink-0 opacity-60" />
+            </MenuTrigger>
+            <MenuPopup align="start" side="top">
+              <MenuItem onClick={handleSettingsClick}>
+                <SettingsIcon />
+                <T>Settings</T>
+              </MenuItem>
+              {!hiddenEntries.includes("usage") ? (
+                <MenuItem onClick={handleUsageClick}>
+                  <ChartNoAxesColumnIcon />
+                  <T>Usage</T>
+                </MenuItem>
+              ) : null}
+              {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
+                <MenuItem onClick={handlePullRequestsClick}>
+                  <PullRequestGlyph.pullRequest />
+                  <T>Pull requests</T>
+                </MenuItem>
+              ) : null}
+              {issuesSupported && !hiddenEntries.includes("issues") ? (
+                <MenuItem onClick={handleIssuesClick}>
+                  <IssueGlyph.issue />
+                  {gt({ context: "sidebar link to the list of issues" })`Issues`}
+                </MenuItem>
+              ) : null}
+            </MenuPopup>
+          </Menu>
+        </SidebarMenuItem>
       )}
       <SidebarThreadUndoNotice />
       <SidebarUpdatePill />

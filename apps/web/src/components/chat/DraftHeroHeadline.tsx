@@ -1,4 +1,6 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
+import { VibePrayerBanner } from "./VibePrayerBanner";
+import { DraftAgentRoster, type DraftAgentRosterControls } from "./DraftAgentRoster";
 import type { DraftId } from "~/composerDraftStore";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import {
@@ -11,7 +13,7 @@ import {
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { T, useGT, Var } from "gt-react";
-import { FolderPlusIcon, ListTreeIcon } from "lucide-react";
+import { AsteriskIcon, FolderPlusIcon, ListTreeIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 
@@ -74,12 +76,14 @@ interface DraftHeroHeadlineProps {
   readonly draftId: DraftId | null;
   readonly activeProjectRef: ScopedProjectRef | null;
   readonly activeProjectTitle: string | null;
+  readonly roster?: DraftAgentRosterControls | undefined;
 }
 
 export function DraftHeroHeadline({
   draftId,
   activeProjectRef,
   activeProjectTitle,
+  roster,
 }: DraftHeroHeadlineProps) {
   const gt = useGT();
   const projects = useProjects();
@@ -248,6 +252,7 @@ export function DraftHeroHeadline({
     );
   }
 
+  const rosterEnvironmentId = activeProjectRef?.environmentId ?? primaryEnvironmentId;
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
       {hasResolvedProject && !isScratchDraft ? (
@@ -255,7 +260,8 @@ export function DraftHeroHeadline({
           {projectSelector}
         </DraftHeroProjectHeading>
       ) : (
-        <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
+        <h1 className="flex w-full items-center justify-center gap-3 text-center font-serif font-normal text-3xl text-foreground tracking-tight sm:text-4xl">
+          <AsteriskIcon aria-hidden className="size-9 shrink-0 text-accent" strokeWidth={2.25} />
           {isScratchDraft ? (
             <T>What should we work on?</T>
           ) : canChooseProject ? (
@@ -278,6 +284,10 @@ export function DraftHeroHeadline({
           <span className="min-w-0 truncate">{gt`In group ${{ name: groupName }}`}</span>
         </p>
       )}
+      {rosterEnvironmentId && roster ? (
+        <DraftAgentRoster environmentId={rosterEnvironmentId} controls={roster} />
+      ) : null}
+      <VibePrayerBanner />
     </div>
   );
 }

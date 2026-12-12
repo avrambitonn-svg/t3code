@@ -1,3 +1,4 @@
+import { useScratchProject } from "../hooks/useScratchProject";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
@@ -3460,7 +3461,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       )
     : null;
 
+  const { scratchEnvironmentId, scratchWorkspaceRootFor, startScratchThread } = useScratchProject();
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
+    // A new chat runs on a connected remote machine when there is one; this computer otherwise.
+    const remoteTarget =
+      [...operableEnvironments].find(
+        (environmentId) =>
+          environmentId !== primaryEnvironmentId && scratchWorkspaceRootFor(environmentId) !== null,
+      ) ?? null;
+    // A plain click opens the welcome screen of a chat with no project: the agents and the composer.
+    const scratchTarget = event?.shiftKey
+      ? null
+      : (remoteTarget ??
+        scratchEnvironmentId(
+          newThreadContext.activeThread?.environmentId ??
+            newThreadContext.activeDraftThread?.environmentId ??
+            null,
+        ));
+    if (scratchTarget !== null) {
+      if (isMobile) setOpenMobile(false);
+      void startScratchThread(scratchTarget);
+      return;
+    }
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
       // The folder sidebar's header button always opens the picker.
@@ -3527,7 +3549,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 />
               }
               onNewThread={handleNewThreadClick}
-              newThreadDisabled={projects.length === 0}
+              newThreadDisabled={false}
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
               showNewThreadInProjectHint={

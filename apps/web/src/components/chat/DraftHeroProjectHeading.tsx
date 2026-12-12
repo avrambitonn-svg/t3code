@@ -1,4 +1,5 @@
 import { useGT } from "gt-react";
+import { AsteriskIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { observeResize } from "~/lib/observeResize";
@@ -48,7 +49,7 @@ export function DraftHeroProjectHeading({
       >
         <span
           ref={inlineRef}
-          className="flex w-max items-baseline gap-2 whitespace-nowrap font-normal text-3xl tracking-tight"
+          className="flex w-max items-baseline gap-2 whitespace-nowrap font-serif font-normal text-3xl tracking-tight"
         >
           <span>{buildIn}</span>
           <span>
@@ -57,7 +58,8 @@ export function DraftHeroProjectHeading({
           </span>
         </span>
       </span>
-      <h1 className="flex w-full flex-col items-center justify-center gap-2 text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl lg:group-data-[inline=true]/draft-hero:flex-row">
+      <AsteriskIcon aria-hidden className="mx-auto mb-3 size-9 text-accent" strokeWidth={2.25} />
+      <h1 className="flex w-full flex-col items-center justify-center gap-2 text-center font-serif font-normal text-2xl text-foreground tracking-tight sm:text-3xl lg:group-data-[inline=true]/draft-hero:flex-row">
         <span className="max-w-full lg:group-data-[inline=true]/draft-hero:shrink-0 [@media(max-height:28rem)]:sr-only">
           <span className="lg:group-data-[inline=true]/draft-hero:hidden">
             {gt`What should we build?`}

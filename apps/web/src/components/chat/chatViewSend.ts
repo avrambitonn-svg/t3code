@@ -440,6 +440,19 @@ export interface MultipleModelTarget {
   readonly text: string;
 }
 
+/** The name a round-table speaker goes by, such as "Gemini 4 Hydrogen (Antigravity)". */
+export function roundTableSpeakerLabel(
+  selection: ModelSelection,
+  providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>,
+): string {
+  const provider = providerInstanceEntries.find(
+    (entry) => entry.instanceId === selection.instanceId,
+  );
+  const model = provider?.models.find((candidate) => candidate.slug === selection.model);
+  const modelName = model?.name ?? selection.model;
+  return provider ? `${modelName} (${provider.displayName})` : modelName;
+}
+
 /**
  * The thread each selected model starts for a multiple-model send, in
  * selection order, or why that model cannot take the message.

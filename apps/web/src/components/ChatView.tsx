@@ -4269,6 +4269,15 @@ export default function ChatView(props: ChatViewProps) {
                           draftId={draftId}
                           activeProjectRef={activeProjectRef}
                           activeProjectTitle={activeProject?.title ?? null}
+                          roster={{
+                            selections: multipleModelSelections,
+                            current: composerSelectedModelSelection ?? null,
+                            multiple:
+                              serverConfig?.environment.capabilities.requiredWorktreeBootstrap ===
+                              true,
+                            onChange: setMultipleModelSelectionsStable,
+                            onSelect: onProviderModelSelectStable,
+                          }}
                         />
                       </div>
                     </div>
@@ -4497,7 +4506,7 @@ export default function ChatView(props: ChatViewProps) {
                             {showComposerContextStrip && (
                               <div className="pointer-events-auto">
                                 <BranchToolbar
-                                  forceNewWorktree={multipleModelSelections !== null}
+                                  forceNewWorktree={false}
                                   ref={branchToolbarRef}
                                   environmentId={activeThread.environmentId}
                                   threadId={activeThread.id}
@@ -4603,7 +4612,7 @@ export default function ChatView(props: ChatViewProps) {
                 <ThreadDetailsPanel
                   anchor={threadPanelPopoverAnchorRef}
                   handle={threadPanelPopoverHandle}
-                  forceNewWorktree={multipleModelSelections !== null}
+                  forceNewWorktree={false}
                   environmentId={detailsEnvironmentId}
                   threadId={detailsThreadId}
                   projectId={detailsProjectId}

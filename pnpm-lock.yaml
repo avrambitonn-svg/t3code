@@ -1557,6 +1557,9 @@ importers:
       sql.js:
         specifier: 1.15.0
         version: 1.15.0
+      sucrase:
+        specifier: 3.35.1
+        version: 3.35.1
       tailwind-merge:
         specifier: ^3.4.0
         version: 3.6.0

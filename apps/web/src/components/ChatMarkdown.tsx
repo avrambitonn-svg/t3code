@@ -1,4 +1,6 @@
 import { m } from "../i18n/messages";
+import { artifactFromFence } from "../artifacts/artifacts";
+import { ArtifactCard } from "./artifacts/ArtifactCard";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
@@ -2032,6 +2034,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       isStreaming,
       onRunShellCommand,
       previewMarkdownFences,
+      threadRef,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const codeBlock = extractCodeBlock(children);
@@ -2062,6 +2065,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
         </Suspense>
       </RenderErrorBoundary>
     );
+    if (previewMarkdownFences && threadRef && isClosedCodeFence(node, text, codeBlock.code)) {
+      const artifact = artifactFromFence(language, codeBlock.code, fenceTitle);
+      if (artifact) return <ArtifactCard draft={artifact} threadRef={threadRef} />;
+    }
     if (language === "mermaid") {
       return (
         <MarkdownMermaidCodeBlock

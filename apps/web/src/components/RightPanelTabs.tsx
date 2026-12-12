@@ -51,6 +51,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import {
   Bot,
+  ShapesIcon,
   CircleDotIcon,
   Smartphone,
   ChevronDown,
@@ -686,6 +687,8 @@ function surfaceTitle(
       return resolve(msg("Linked items"));
     case "subagents":
       return resolve(msg("Subagents"));
+    case "artifact":
+      return resolve(msg("Artifacts"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -788,6 +791,8 @@ function SurfaceIcon({
       );
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
+    case "artifact":
+      return <ShapesIcon className="size-3 shrink-0" />;
     case "subagents":
       return (
         <>

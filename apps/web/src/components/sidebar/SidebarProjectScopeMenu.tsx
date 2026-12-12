@@ -37,7 +37,7 @@ import {
   ComboboxTrigger,
 } from "../ui/combobox";
 import { TooltipScrollDismissArea } from "../ui/tooltip";
-import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
+import { SidebarNavRow } from "./SidebarThreadHeader";
 
 const ALL_PROJECTS_SCOPE_VALUE = "all";
 
@@ -240,7 +240,7 @@ export function SidebarProjectScopeMenu({
     >
       <ComboboxTrigger
         render={
-          <SidebarHeaderIconButton
+          <SidebarNavRow
             label={
               scopedProjectGroups.length > 0
                 ? gt`Projects: ${{
@@ -282,6 +282,11 @@ export function SidebarProjectScopeMenu({
         ) : (
           <FolderIcon className="size-4" />
         )}
+        <span className="truncate">
+          {scopedProjectGroups.length > 0
+            ? scopedProjectGroups.map((project) => project.displayName).join(", ")
+            : gt`Projects`}
+        </span>
       </ComboboxTrigger>
       {/* Refocusing the trigger after a pointer close shows its focus ring and opens its tooltip. */}
       <ComboboxPopup

@@ -52,6 +52,8 @@ import {
 } from "lucide-react";
 import { Button, InlineButton } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
+import { RoomOpeningSpeaker, RoomTurnDivider } from "./RoomSpeaker";
+import { parseRoomTurn } from "./roomProtocol";
 import { FreshSessionRow, ModelSwitchRow } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
 import { AttachmentImage } from "../media/AttachmentImage";
@@ -335,13 +337,19 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
         <ModelSwitchRow environmentId={ctx.activeThreadEnvironmentId} modelSwitch={modelSwitch} />
       ) : null}
       <UserMessageContent row={row} />
+      {parseRoomTurn(row.message.text) === null ? (
+        <RoomOpeningSpeaker runId={row.message.runId} />
+      ) : null}
     </>
   );
 }
 
 function UserMessageContent({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
-  return ctx.workflowOpening?.messageId === row.message.id ? (
+  const roomTurn = parseRoomTurn(row.message.text);
+  return roomTurn !== null ? (
+    <RoomTurnDivider runId={row.message.runId} turn={roomTurn} />
+  ) : ctx.workflowOpening?.messageId === row.message.id ? (
     <WorkflowOpeningBlock
       opening={ctx.workflowOpening}
       environmentId={ctx.activeThreadEnvironmentId}
