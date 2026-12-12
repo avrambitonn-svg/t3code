@@ -13,7 +13,11 @@ import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, ListChecksIcon, ReplyIcon } from "lucide-react";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useRightPanelStore } from "../../rightPanelStore";
+import { answerDraft } from "../../artifacts/artifacts";
+import { useArtifactStore } from "../../artifacts/artifactStore";
+import { FileTextIcon, GitForkIcon, ListChecksIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -254,6 +258,8 @@ function AssistantMessageMeta({
 }) {
   const ctx = use(TimelineRowCtx);
   const m = useMessages();
+  const gt = useGT();
+  const { threadRef } = ctx;
 
   return (
     <div
@@ -278,6 +284,30 @@ function AssistantMessageMeta({
       ) : null}
       {!message.streaming && projectedItem ? (
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
+      ) : null}
+      {threadRef &&
+      projectedItem?.item.type === "assistant_message" &&
+      !message.streaming &&
+      message.text.trim() ? (
+        <SharedTooltipTrigger
+          label={gt`Open as artifact`}
+          render={
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost-muted"
+              aria-label={gt`Open as artifact`}
+              onClick={() => {
+                useArtifactStore
+                  .getState()
+                  .select(scopedThreadKey(threadRef), answerDraft(message));
+                useRightPanelStore.getState().open(threadRef, "artifact");
+              }}
+            />
+          }
+        >
+          <FileTextIcon className="size-3.5" />
+        </SharedTooltipTrigger>
       ) : null}
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton id={`${ctx.routeThreadKey}:${message.id}`} text={message.text} />

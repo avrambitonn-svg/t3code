@@ -391,6 +391,7 @@ export interface ChatComposerHandle {
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
   replyToResponse: (response: ResponseContextRecord) => boolean;
+  prepareArtifactReview: (citation: AssistantCitation) => boolean;
   openModelPicker: () => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
   toggleModelPicker: () => void;
@@ -3800,6 +3801,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerBelongsToThread = (threadRef: ScopedThreadRef) =>
     threadRef.environmentId === environmentId && threadRef.threadId === activeThreadId;
 
+  const canPrepareArtifact =
+    canOperateThread &&
+    canInsertComposerText &&
+    !noProviderAvailable &&
+    !isEditingQueuedMessage &&
+    pendingUserInputs.length === 0;
+  const continueFromAnswer = useStableCallback((text: string, response: ResponseContextRecord) => {
+    if (!canPrepareArtifact || replyTo || !composerBelongsToThread(response.citation)) return false;
+    if (!insertComposerTextAtEndStable(text, { ensureLeadingBoundary: true })) return false;
+    setComposerDraftReplyTo(composerDraftTarget, response);
+    return true;
+  });
+
   useImperativeHandle(
     composerRef,
     () => ({
@@ -3867,6 +3881,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           "cursor",
           { ensureLeadingBoundary: true, citationCommentAnchor: sourceAnchor },
         ),
+      prepareArtifactReview: (citation) => {
+        if (!canPrepareArtifact || !composerBelongsToThread(citation)) return false;
+        const inserted = insertComposerTextAtEndStable(
+          `${formatAssistantCitationForComposer(citation)}${gt`Please review this passage.`} `,
+          { ensureLeadingBoundary: true },
+        );
+        if (inserted) openModelPickerStable();
+        return inserted;
+      },
       replyToResponse: (response) => {
         // An open question owns the composer, and its answer would not carry the reply.
         if (pendingUserInputs.length > 0 || projectSelectionRequired) return false;
@@ -4077,6 +4100,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       gt,
       addComposerFoldersStable,
       canInsertComposerText,
+      canPrepareArtifact,
       foldPastedText,
       composerDraftTarget,
       composerModelOptions,
@@ -4479,7 +4503,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               <RoomCompareButton
                 threadRef={activeThreadId ? scopeThreadRef(environmentId, activeThreadId) : null}
                 providerInstanceEntries={providerInstanceEntries}
-                onContinueFrom={(text) => void insertComposerTextAtEnd(text)}
+                canContinue={canPrepareArtifact && !replyTo}
+                onContinueFrom={continueFromAnswer}
               />
 
               {multipleModelSelections !== null && multipleModelSelections.length > 1 ? (

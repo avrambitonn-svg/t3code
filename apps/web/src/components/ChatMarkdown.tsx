@@ -23,6 +23,7 @@ import { usePullRequestLinking } from "~/hooks/usePullRequestLinking";
 import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
+  MessageId,
   SOURCE_CONTROL_MEDIA_ASSET,
 } from "@t3tools/contracts";
 import { chatMarkdownImageSource } from "@t3tools/shared/markdownHast";
@@ -601,6 +602,7 @@ function useChatMarkdownState(
     environmentId: explicitEnvironmentId,
     onTaskListChange,
     isStreaming = false,
+    streamingId,
     previewMarkdownFences = false,
     skills = EMPTY_MARKDOWN_SKILLS,
     onUseArtifactTemplate,
@@ -1152,6 +1154,7 @@ function useChatMarkdownState(
     inline,
     mathEnabled,
     isStreaming,
+    streamingId,
     previewMarkdownFences,
     linkTargetPreference,
     markdownFileLinkMetaByHref,
@@ -1960,6 +1963,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       isStreaming,
       onRunShellCommand,
       previewMarkdownFences,
+      streamingId,
       threadRef,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
@@ -1993,7 +1997,21 @@ const CHAT_MARKDOWN_COMPONENTS = {
     );
     if (previewMarkdownFences && threadRef && isClosedCodeFence(node, text, codeBlock.code)) {
       const artifact = artifactFromFence(language, codeBlock.code, fenceTitle);
-      if (artifact) return <ArtifactCard draft={artifact} threadRef={threadRef} />;
+      if (artifact) {
+        const offset = node?.position?.start.offset;
+        const draft =
+          streamingId && !isStreaming && offset !== undefined
+            ? {
+                ...artifact,
+                origin: {
+                  messageId: MessageId.make(streamingId),
+                  fence: text.slice(0, text.lastIndexOf("\n", offset) + 1).replace(/\r\n/g, "\n")
+                    .length,
+                },
+              }
+            : artifact;
+        return <ArtifactCard draft={draft} threadRef={threadRef} />;
+      }
     }
     if (language === "mermaid") {
       return (

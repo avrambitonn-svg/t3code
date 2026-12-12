@@ -435,6 +435,7 @@ import {
 } from "./ChatView.logic";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useComposerHandleContext } from "../composerHandleContext";
+import { useArtifactStore } from "../artifacts/artifactStore";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { assetEnvironment } from "../state/assets";
@@ -766,8 +767,23 @@ export default function ChatView(props: ChatViewProps) {
   const locationCitation =
     citationHref === null ? null : assistantCitationFromLocation(citationHref);
   const citationActivation = citationKey ?? citationHref ?? "";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restore a linked passage once per navigation, without changing the thread's working version
+  useEffect(() => {
+    const citation = citationHref && assistantCitationFromLocation(citationHref);
+    if (
+      !citation ||
+      !citation.artifact ||
+      citation.environmentId !== environmentId ||
+      citation.threadId !== threadId
+    )
+      return;
+    const ref = { environmentId, threadId };
+    useArtifactStore.getState().select(scopedThreadKey(ref), { citation, key: citationActivation });
+    useRightPanelStore.getState().open(ref, "artifact");
+  }, [citationHref, citationActivation, environmentId, threadId]);
   const citationRequest = (
     locationCitation &&
+    !locationCitation.artifact &&
     locationCitation.environmentId === environmentId &&
     locationCitation.threadId === threadId
       ? { citation: locationCitation, key: citationActivation }

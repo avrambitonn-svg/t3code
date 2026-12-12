@@ -31,6 +31,7 @@ export function SidebarArtifactLibrary() {
       title: item.title,
       code: item.code,
       language: item.language,
+      ...(item.origin ? { origin: item.origin } : {}),
     });
     useRightPanelStore.getState().open(threadRef, "artifact");
     setOpen(false);

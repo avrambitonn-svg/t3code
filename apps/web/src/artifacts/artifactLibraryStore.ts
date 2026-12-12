@@ -32,7 +32,8 @@ export const useArtifactLibraryStore = create<ArtifactLibraryStore>()(
         set((state) => {
           if (item.code.length > LIBRARY_CODE_LIMIT) return state;
           const known = state.items.find((candidate) => candidate.id === item.id);
-          if (known && known.code === item.code) return state;
+          // Upgrade library entries saved before the message and fence were recorded.
+          if (known && known.code === item.code && (known.origin || !item.origin)) return state;
           return {
             items: [
               { ...item, seenAt: Date.now() },

@@ -1,14 +1,21 @@
 /**
  * Artifacts: self-contained things a model wrote that are worth opening beside the chat, such as a
- * web page, an SVG image or a React component. They are found in the fenced code of the replies.
+ * document, web page, SVG image or React component. A document can also be a complete answer.
  */
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import type { MessageId, WorkingArtifact } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { m } from "../i18n/messages";
 
-export type ArtifactKind = "html" | "svg" | "react";
+export type ArtifactKind = "html" | "svg" | "react" | "markdown";
+
+export type ArtifactOrigin = Pick<WorkingArtifact, "messageId" | "fence">;
+export type ArtifactMessage = { readonly id: MessageId; readonly text: string };
 
 export interface ArtifactVersion {
+  readonly origin?: ArtifactOrigin;
   readonly code: string;
   readonly language: string;
 }
@@ -73,6 +80,9 @@ export function artifactFromFence(
   const code = normalizeCode(rawCode);
   const lang = language.toLowerCase();
   const named = fenceTitle?.trim() || null;
+  if ((lang === "md" || lang === "markdown") && code.trim()) {
+    return { kind: "markdown", language: "md", code, title: named ?? documentTitle(code) };
+  }
   if (lang === "svg" || (lang === "xml" && /^\s*(?:<\?xml[^>]*>\s*)?<svg[\s>]/i.test(code))) {
     if (!/<svg[\s>]/i.test(code) || !/<\/svg>\s*$/i.test(code)) return null;
     return {
@@ -106,7 +116,8 @@ export function artifactFromFence(
   return null;
 }
 
-export function artifactKey(draft: Pick<ArtifactDraft, "kind" | "title">): string {
+export function artifactKey(draft: Pick<ArtifactDraft, "kind" | "title" | "origin">): string {
+  if (draft.origin?.fence === null) return `answer:${draft.title.toLowerCase()}`;
   return `${draft.kind}:${draft.title.toLowerCase()}`;
 }
 
@@ -119,26 +130,84 @@ function titleFromInfo(info: string): string | null {
   return rest.length > 0 && !rest.includes("=") && !rest.startsWith("{") ? rest : null;
 }
 
-/** Every artifact in a conversation, in the order first written, each with all of its versions. */
-export function extractArtifacts(texts: ReadonlyArray<string>): ReadonlyArray<Artifact> {
+function documentTitle(text: string): string {
+  return text
+    .trimStart()
+    .split("\n", 1)[0]!
+    .replace(/^#{1,6}\s+/, "")
+    .trim()
+    .slice(0, 80);
+}
+
+export function answerDraft(message: ArtifactMessage): ArtifactDraft {
+  return {
+    kind: "markdown",
+    language: "md",
+    title: documentTitle(message.text),
+    code: message.text,
+    origin: { messageId: message.id, fence: null },
+  };
+}
+
+export function workingArtifactRef(draft: ArtifactVersion): WorkingArtifact | null {
+  if (!draft.origin) return null;
+  return { ...draft.origin, digest: bytesToHex(sha256(utf8ToBytes(draft.code))) };
+}
+
+function matchesArtifact(version: ArtifactVersion, ref: WorkingArtifact): boolean {
+  return (
+    version.origin?.messageId === ref.messageId &&
+    version.origin.fence === ref.fence &&
+    workingArtifactRef(version)?.digest === ref.digest
+  );
+}
+
+export function resolveWorkingArtifact(
+  messages: ReadonlyArray<ArtifactMessage>,
+  ref: WorkingArtifact,
+): ArtifactDraft | null {
+  const message = messages.find((candidate) => candidate.id === ref.messageId);
+  if (!message) return null;
+  const draft =
+    ref.fence === null
+      ? answerDraft(message)
+      : messageFences(message).find((candidate) => candidate.origin?.fence === ref.fence);
+  return draft && matchesArtifact(draft, ref) ? draft : null;
+}
+
+function messageFences(message: ArtifactMessage) {
+  const drafts: ArtifactDraft[] = [];
+  if (!message.text.includes("```") && !message.text.includes("~~~")) return drafts;
+  for (const match of message.text.replace(/\r\n/g, "\n").matchAll(FENCE_PATTERN)) {
+    const info = match[2] ?? "";
+    const language = info.trim().split(/[\s{:]/)[0] ?? "";
+    const draft = artifactFromFence(language, match[3] ?? "", titleFromInfo(info));
+    if (draft) drafts.push({ ...draft, origin: { messageId: message.id, fence: match.index } });
+  }
+  return drafts;
+}
+
+/** Only explicit answer documents join the tab list. A later reply never selects itself. */
+export function extractArtifacts(
+  messages: ReadonlyArray<ArtifactMessage>,
+  answer?: ArtifactDraft,
+): ReadonlyArray<Artifact> {
   const byKey = new Map<
     string,
     { kind: ArtifactKind; title: string; versions: ArtifactVersion[] }
   >();
-  for (const text of texts) {
-    if (!text.includes("```") && !text.includes("~~~")) continue;
-    for (const match of text.replace(/\r\n/g, "\n").matchAll(FENCE_PATTERN)) {
-      const info = match[2] ?? "";
-      const language = info.trim().split(/[\s{:]/)[0] ?? "";
-      const draft = artifactFromFence(language, match[3] ?? "", titleFromInfo(info));
-      if (!draft) continue;
+  for (const message of messages) {
+    const drafts = messageFences(message);
+    if (answer?.origin?.fence === null && documentTitle(message.text) === answer.title) {
+      drafts.push(answerDraft(message));
+    }
+    for (const draft of drafts) {
       const key = artifactKey(draft);
       const existing = byKey.get(key);
-      const version = { code: draft.code, language: draft.language };
       if (!existing) {
-        byKey.set(key, { kind: draft.kind, title: draft.title, versions: [version] });
-      } else if (existing.versions.at(-1)?.code !== draft.code) {
-        existing.versions.push(version);
+        byKey.set(key, { kind: draft.kind, title: draft.title, versions: [draft] });
+      } else {
+        existing.versions.push(draft);
       }
     }
   }
@@ -157,11 +226,17 @@ export function withDraft(
   const key = artifactKey(draft);
   const found = artifacts.find((artifact) => artifact.key === key);
   if (found) {
-    const version = found.versions.findIndex((candidate) => candidate.code === draft.code);
+    const version = found.versions.findIndex(
+      (candidate) =>
+        candidate.code === draft.code &&
+        (!draft.origin ||
+          (candidate.origin?.messageId === draft.origin.messageId &&
+            candidate.origin.fence === draft.origin.fence)),
+    );
     if (version >= 0) return { artifacts, artifact: found, version };
     const grown = {
       ...found,
-      versions: [...found.versions, { code: draft.code, language: draft.language }],
+      versions: [...found.versions, draft],
     };
     return {
       artifacts: artifacts.map((artifact) => (artifact === found ? grown : artifact)),
@@ -173,7 +248,7 @@ export function withDraft(
     key,
     kind: draft.kind,
     title: draft.title,
-    versions: [{ code: draft.code, language: draft.language }],
+    versions: [draft],
   };
   return { artifacts: [...artifacts, alone], artifact: alone, version: 0 };
 }

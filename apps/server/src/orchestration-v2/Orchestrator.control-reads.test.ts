@@ -698,6 +698,11 @@ it.effect(
       yield* orchestrator.dispatch({
         type: "thread.metadata.update",
         commandId: CommandId.make("rename-control"),
+        workingArtifact: {
+          messageId: MessageId.make("reply-v1"),
+          fence: 0,
+          digest: "a".repeat(64),
+        },
         threadId,
         title: "After",
       });
@@ -901,6 +906,18 @@ it.effect(
       });
       const thread = yield* projections.getThread(threadId);
       assert.equal(thread.title, "After");
+      assert.deepEqual(thread.workingArtifact, {
+        messageId: MessageId.make("reply-v1"),
+        fence: 0,
+        digest: "a".repeat(64),
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("clear-working-artifact"),
+        threadId,
+        workingArtifact: null,
+      });
+      assert.equal((yield* projections.getThread(threadId)).workingArtifact, null);
       assert.equal(thread.modelSelection.model, "gpt-6");
       assert.equal(thread.runtimeMode, "approval-required");
       assert.deepEqual(

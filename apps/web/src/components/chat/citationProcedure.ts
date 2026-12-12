@@ -264,14 +264,18 @@ const citedHistoryAtom = Atom.family(
 const NO_CITED_HISTORY_ATOM = Atom.make<CitedHistory>({ _tag: "loading" });
 
 export function useCitedHistory(request: AssistantCitationRequest | null): CitedHistory {
-  return useAtomValue(
-    request === null
-      ? NO_CITED_HISTORY_ATOM
-      : citedHistoryAtom({
+  return useMessageHistory(
+    request
+      ? {
           key: request.key,
           environmentId: request.citation.environmentId,
           threadId: request.citation.threadId,
           messageId: request.citation.messageId,
-        }),
+        }
+      : null,
   );
+}
+
+export function useMessageHistory(request: CitedHistoryKey | null): CitedHistory {
+  return useAtomValue(request === null ? NO_CITED_HISTORY_ATOM : citedHistoryAtom(request));
 }

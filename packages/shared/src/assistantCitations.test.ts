@@ -51,6 +51,20 @@ describe("assistant citation references", () => {
     expect(serializeAssistantCitation(legacyCitation)).toBe(`[Assistant quote](${legacyHref})`);
   });
 
+  it("keeps the exact artifact and selection in links and the provider payload", () => {
+    const ref = {
+      ...citation,
+      artifact: { fence: 1, digest: "a".repeat(64), view: "code" as const },
+    };
+    const href = formatAssistantCitationHref(ref);
+    expect(parseAssistantCitationHref(href)).toEqual(ref);
+    expect(parseAssistantCitationHref(href + "&artifact=null")).toBeNull();
+    expect(parseAssistantCitationHref(href.replace("a".repeat(64), "bad"))).toBeNull();
+    const expanded = expandAssistantCitationsForProvider(serializeAssistantCitation(ref));
+    expect(expanded).toContain(ref.artifact.digest);
+    expect(expanded).toContain(citation.messageId);
+  });
+
   it("round-trips complete quote data without a server origin", () => {
     const href = formatAssistantCitationHref(citation);
     expect(parseAssistantCitationHref(href)).toEqual(citation);

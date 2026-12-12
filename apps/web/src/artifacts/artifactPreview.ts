@@ -228,7 +228,7 @@ async function buildReactDocument(code: string, language: string): Promise<strin
 }
 
 export function buildArtifactDocument(input: {
-  readonly kind: ArtifactKind;
+  readonly kind: Exclude<ArtifactKind, "markdown">;
   readonly code: string;
   readonly language: string;
   readonly dark: boolean;

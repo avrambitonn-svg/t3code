@@ -6,6 +6,7 @@ import {
   AppWindowIcon,
   ArrowUpRightIcon,
   AtomIcon,
+  FileTextIcon,
   ImageIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -20,9 +21,11 @@ export const ARTIFACT_KIND_ICON: Record<ArtifactKind, LucideIcon> = {
   html: AppWindowIcon,
   svg: ImageIcon,
   react: AtomIcon,
+  markdown: FileTextIcon,
 };
 
 export function ArtifactKindLabel({ kind }: { readonly kind: ArtifactKind }) {
+  if (kind === "markdown") return <T>Document</T>;
   return kind === "html" ? (
     <T context="kind of artifact">Web page</T>
   ) : kind === "svg" ? (
