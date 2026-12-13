@@ -22283,5 +22283,10 @@
   "a5bf6d614e082ff3": "다음 발언자부터 계속",
   "976c13a64a87e642": "발언 순서대로 에이전트를 선택하세요. 선택된 에이전트를 누르면 해당 에이전트의 모든 모델이 제외됩니다.",
   "d09725e8db555455": "단일",
-  "c7ebac087dde81b9": "토론"
+  "c7ebac087dde81b9": "토론",
+  "062824f3985071e3": [", speaking position ", ["position"]],
+  "0d0f18a112e424d1": "Speaking order",
+  "3fea24fc05e02e79": ["Options for ", ["label"]],
+  "ae289da950c70a04": "One participant left. Messages go to it alone until you add another model.",
+  "d59a867ff302440d": "Undo remove"
 }

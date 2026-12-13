@@ -25131,5 +25131,10 @@
   "a5bf6d614e082ff3": "Kontynuuj od następnego uczestnika",
   "976c13a64a87e642": "Wybierz agentów w kolejności wypowiedzi. Kliknięcie zaznaczonego agenta usuwa wszystkie jego modele.",
   "d09725e8db555455": "Pojedynczo",
-  "c7ebac087dde81b9": "Dyskusja"
+  "c7ebac087dde81b9": "Dyskusja",
+  "062824f3985071e3": [", speaking position ", ["position"]],
+  "0d0f18a112e424d1": "Speaking order",
+  "3fea24fc05e02e79": ["Options for ", ["label"]],
+  "ae289da950c70a04": "One participant left. Messages go to it alone until you add another model.",
+  "d59a867ff302440d": "Undo remove"
 }
