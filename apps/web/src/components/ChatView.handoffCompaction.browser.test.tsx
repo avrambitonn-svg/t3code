@@ -207,6 +207,8 @@ it.each(["survivor", "reorder"] as const)(
       await move.click();
       expect(document.activeElement?.closest("[data-room-panel]")).toBeTruthy();
     }
+    // The first Escape leaves the seats for the model search, the second closes the picker.
+    await userEvent.keyboard("{Escape}");
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(document.querySelector("[data-round-table-order]")).toBeNull());
     if (scenario === "survivor")
@@ -281,6 +283,7 @@ it("keeps provider cards in sync with individual draft seats", async () => {
   await vi.waitFor(() => expect(positions()).toContain("1, 3"));
   await page.getByRole("button", { name: /Move GPT-5.5.*earlier/ }).click();
   await vi.waitFor(() => expect(positions()).toContain("1, 2"));
+  await userEvent.keyboard("{Escape}");
   await userEvent.keyboard("{Escape}");
   await codex.click();
   await vi.waitFor(() => expect(positions()).toEqual(["1"]));

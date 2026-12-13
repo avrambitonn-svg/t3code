@@ -101,6 +101,20 @@ export function RoundTableOrderStrip({
         tabIndex={-1}
         data-room-seat-settings
         className="-mx-1.5 flex min-h-0 flex-1 flex-col"
+        onKeyDown={(event) => {
+          const back = event.currentTarget.matches(":dir(rtl)") ? "ArrowRight" : "ArrowLeft";
+          if (event.key !== "Escape" && event.key !== back) return;
+          // Menus portal out of this box; their own Escape is not ours.
+          if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target))
+            return;
+          if (event.key === back && event.target instanceof Element) {
+            if (event.target.closest("input, [role=switch]")) return;
+          }
+          // First Escape leaves the seat's options; the next one leaves the room panel.
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        }}
       >
         <button
           type="button"
@@ -148,9 +162,38 @@ export function RoundTableOrderStrip({
                 }
               }}
               data-room-seat
-              tabIndex={-1}
+              tabIndex={0}
               key={`${seat.selection.instanceId}:${seat.selection.model}`}
               aria-label={[`${index + 1}. ${label}`, seat.effort].filter(Boolean).join(", ")}
+              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete Enter"
+              onKeyDown={(event) => {
+                if (event.target !== event.currentTarget) return;
+                const list = event.currentTarget.parentElement;
+                const forward = event.currentTarget.matches(":dir(rtl)")
+                  ? "ArrowLeft"
+                  : "ArrowRight";
+                const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : null;
+                if (step !== null && !event.ctrlKey && !event.metaKey) {
+                  event.preventDefault();
+                  const target = Math.min(Math.max(index + step, 0), selections.length - 1);
+                  if (event.altKey) {
+                    focusSeat(target);
+                    move(index, target);
+                  } else list?.querySelectorAll<HTMLElement>("[data-room-seat]")[target]?.focus();
+                  return;
+                }
+                if (event.altKey || event.ctrlKey || event.metaKey) return;
+                if (event.key === "Delete" || event.key === "Backspace") {
+                  if (selections.length < 2) return;
+                  event.preventDefault();
+                  remove(index);
+                  focusSeat(Math.min(index, selections.length - 2));
+                } else if (event.key === "Enter" || event.key === " " || event.key === forward) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setEditing(index);
+                }
+              }}
               className={cn(
                 "group/seat flex min-w-0 items-start gap-1.5 rounded-md border border-border bg-background py-1 ps-1.5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               )}
@@ -163,6 +206,7 @@ export function RoundTableOrderStrip({
               <span className="tabular-nums text-muted-foreground">{index + 1}.</span>
               <button
                 type="button"
+                tabIndex={-1}
                 data-room-seat-open
                 aria-label={gt`Options for ${{ label }}`}
                 className="min-w-0 flex-1 cursor-pointer text-start"
@@ -195,6 +239,7 @@ export function RoundTableOrderStrip({
                   type="button"
                   variant="ghost"
                   size="icon-xs"
+                  tabIndex={-1}
                   disabled={index === 0}
                   aria-label={gt`Move ${{ label }} earlier`}
                   onClick={() => {
@@ -208,6 +253,7 @@ export function RoundTableOrderStrip({
                   type="button"
                   variant="ghost"
                   size="icon-xs"
+                  tabIndex={-1}
                   disabled={index === selections.length - 1}
                   aria-label={gt`Move ${{ label }} later`}
                   onClick={() => {
@@ -221,6 +267,7 @@ export function RoundTableOrderStrip({
                   type="button"
                   variant="ghost"
                   size="icon-xs"
+                  tabIndex={-1}
                   aria-label={gt`Remove ${{ label }} from the round table`}
                   disabled={selections.length === 1}
                   onClick={() => {

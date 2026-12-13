@@ -562,7 +562,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                     split && (showRoom ? "flex-1" : "hidden"),
                   )}
                   onKeyDown={(event) => {
+                    // In a discussion, Escape steps back to the model search before it closes.
+                    const escape =
+                      props.additiveSelection === true &&
+                      event.key === "Escape" &&
+                      event.target instanceof Node &&
+                      event.currentTarget.contains(event.target);
                     if (
+                      !escape &&
                       props.additiveSelection &&
                       event.target instanceof Element &&
                       event.target.closest("input, [role=switch]")
@@ -572,7 +579,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                       props.additiveSelection && event.currentTarget.matches(":dir(rtl)")
                         ? "ArrowRight"
                         : "ArrowLeft";
-                    if (event.key !== backKey || event.altKey || event.ctrlKey || event.metaKey)
+                    if (
+                      !escape &&
+                      (event.key !== backKey || event.altKey || event.ctrlKey || event.metaKey)
+                    )
                       return;
                     event.preventDefault();
                     event.stopPropagation();
