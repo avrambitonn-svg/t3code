@@ -595,6 +595,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         return {
           threadId: projection.thread.id,
           workingArtifact: state.workingArtifact,
+          ...(state.truncated ? { truncated: true } : {}),
           artifacts: state.artifacts.map((artifact) => {
             const versions = artifact.versions.map((entry, index) => ({
               version: index + 1,
@@ -736,6 +737,38 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }
       let artifact: (typeof state.artifacts)[number] | null = null;
       if (input.working === true) {
+        if (state.working && state.working.artifact === null) {
+          if (input.version !== undefined) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message:
+                "Cannot resolve a specific version number because thread history exceeded the scan limit.",
+            });
+          }
+          const draft = state.working.draft;
+          const sliced = sliceArtifactCode(
+            draft.code,
+            input.offset ?? 0,
+            input.maxChars ?? DEFAULT_ARTIFACT_READ_MAX_CHARS,
+          );
+          return {
+            threadId: projection.thread.id,
+            artifact: {
+              key: state.working.key,
+              kind: draft.kind,
+              title: draft.title,
+              language: draft.language,
+              version: null,
+              versionCount: null,
+              isWorking: true,
+              messageId: draft.origin?.messageId ?? null,
+              fence: draft.origin?.fence ?? null,
+              digest: versionDigest(draft),
+              author: draft.author ?? null,
+              ...sliced,
+            },
+          };
+        }
         artifact = state.working?.artifact ?? null;
       } else {
         const lookup = findThreadArtifact(state.artifacts, { key: input.key, title: input.title });
@@ -764,7 +797,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }
       const requestedVersion =
         input.version ??
-        (input.working === true && state.working?.artifact.key === artifact.key
+        (input.working === true &&
+        state.working?.artifact?.key === artifact.key &&
+        state.working.version !== null
           ? state.working.version
           : artifact.versions.length);
       const entry = artifact.versions[requestedVersion - 1];

@@ -321,6 +321,7 @@ const ArtifactReadTool = Tool.make("t3_artifact_read", {
     Schema.Struct({
       threadId: ThreadId,
       workingArtifact: Schema.NullOr(WorkingArtifact),
+      truncated: Schema.optional(Schema.Boolean),
       artifacts: Schema.Array(artifactSummarySchema),
     }),
     Schema.Struct({
@@ -330,8 +331,8 @@ const ArtifactReadTool = Tool.make("t3_artifact_read", {
         kind: artifactKindSchema,
         title: Schema.String,
         language: Schema.String,
-        version: PositiveInt,
-        versionCount: PositiveInt,
+        version: Schema.NullOr(PositiveInt),
+        versionCount: Schema.NullOr(PositiveInt),
         isWorking: Schema.Boolean,
         messageId: Schema.NullOr(MessageId),
         fence: Schema.NullOr(NonNegativeInt),

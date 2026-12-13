@@ -1564,62 +1564,115 @@ it.effect(
         nextOffset: null,
       });
 
-      // A pinned working artifact beyond MAX_PAGES (10,000 items) is still found via direct fallback.
-      let scannedPages = 0;
-      const beyondCap = yield* loadThreadArtifacts(
-        {
-          getTimelinePage: (_id, opts) => {
-            scannedPages += 1;
-            return Effect.succeed({
-              items: Array.from({ length: 200 }, (_, i) => ({
-                position: (opts.afterPosition ?? -1) + 1 + i,
-                visibility: "local" as const,
-                sourceThreadId: threadId,
-                sourceItemId: TurnItemId.make(`u-${scannedPages}-${i}`),
-                item: {
-                  id: TurnItemId.make(`u-${scannedPages}-${i}`),
-                  threadId,
-                  runId: null,
-                  nodeId: null,
-                  providerThreadId: null,
-                  providerTurnId: null,
-                  nativeItemRef: null,
-                  parentItemId: null,
-                  ordinal: i,
-                  status: "completed" as const,
-                  title: null,
-                  startedAt: shell.createdAt,
-                  completedAt: shell.updatedAt,
-                  updatedAt: shell.updatedAt,
-                  type: "assistant_message" as const,
-                  messageId: MessageId.make(`u-${scannedPages}-${i}`),
-                  text: "filler",
-                  streaming: false,
-                },
-              })),
-              totalItems: 10_200,
-              hasMore: scannedPages < 51,
-              hasEarlier: false,
-            });
+      // Long threads (>10,000 items) scan completely so version numbering stays exact across all versions.
+      const reportV1Id = MessageId.make("report-v1");
+      const reportV2Id = MessageId.make("report-v2");
+      const reportV3Id = MessageId.make("report-v3");
+      const reportText = (n: number) =>
+        `\`\`\`html title="Report"\n<!doctype html><html><body>v${n}</body></html>\n\`\`\``;
+      const reportV3Ref = workingArtifactRef(
+        extractArtifacts([{ id: reportV3Id, text: reportText(3) }])[0]!.versions[0]!,
+      )!;
+      const makeLongThreadReader = () => {
+        let pages = 0;
+        return {
+          getPages: () => pages,
+          reader: {
+            getTimelinePage: (_id: ThreadId, opts: { readonly afterPosition?: number }) => {
+              pages += 1;
+              return Effect.succeed({
+                items: Array.from({ length: 200 }, (_, i) => {
+                  const position = (opts.afterPosition ?? -1) + 1 + i;
+                  const match =
+                    position === 0
+                      ? { id: reportV1Id, text: reportText(1) }
+                      : position === 10_000
+                        ? { id: reportV2Id, text: reportText(2) }
+                        : position === 10_001
+                          ? { id: reportV3Id, text: reportText(3) }
+                          : null;
+                  return {
+                    position,
+                    visibility: "local" as const,
+                    sourceThreadId: threadId,
+                    sourceItemId: TurnItemId.make(`u-${pages}-${i}`),
+                    item: {
+                      id: TurnItemId.make(`u-${pages}-${i}`),
+                      threadId,
+                      runId: null,
+                      nodeId: null,
+                      providerThreadId: null,
+                      providerTurnId: null,
+                      nativeItemRef: null,
+                      parentItemId: null,
+                      ordinal: i,
+                      status: "completed" as const,
+                      title: null,
+                      startedAt: shell.createdAt,
+                      completedAt: shell.updatedAt,
+                      updatedAt: shell.updatedAt,
+                      type: "assistant_message" as const,
+                      messageId: match?.id ?? MessageId.make(`u-${pages}-${i}`),
+                      text: match?.text ?? "filler",
+                      streaming: false,
+                    },
+                  };
+                }),
+                totalItems: 10_200,
+                hasMore: pages < 51,
+                hasEarlier: false,
+              });
+            },
+            getThreadRecords: () =>
+              Effect.succeed({
+                thread: { ...projection.thread, workingArtifact: reportV3Ref },
+                messages: [
+                  {
+                    id: reportV3Id,
+                    role: "assistant" as const,
+                    text: reportText(3),
+                    runId: null,
+                  },
+                ],
+                runs: [],
+              }),
           },
-          getThreadRecords: () =>
-            Effect.succeed({
-              thread: projection.thread,
-              messages: [
-                {
-                  id: v1MessageId,
-                  role: "assistant" as const,
-                  text: v1Text,
-                  runId: v1RunId,
-                },
-              ],
-              runs,
-            }),
+        };
+      };
+
+      const fullLong = makeLongThreadReader();
+      const fullLongState = yield* loadThreadArtifacts(fullLong.reader, {
+        ...projection.thread,
+        workingArtifact: reportV3Ref,
+      });
+      expect(fullLong.getPages()).toBe(51);
+      expect(fullLongState.truncated).toBe(false);
+      expect(fullLongState.artifacts[0]?.versions.map((v) => v.origin?.messageId)).toEqual([
+        reportV1Id,
+        reportV2Id,
+        reportV3Id,
+      ]);
+      expect(fullLongState.working?.version).toBe(3);
+      expect(fullLongState.working?.versionCount).toBe(3);
+
+      // If a scan hits maxPages, direct working lookup never fabricates a false version number.
+      const cappedLong = makeLongThreadReader();
+      const cappedState = yield* loadThreadArtifacts(
+        cappedLong.reader,
+        {
+          ...projection.thread,
+          workingArtifact: reportV3Ref,
         },
-        projection.thread,
+        { maxPages: 50 },
       );
-      expect(scannedPages).toBe(50);
-      expect(beyondCap.working?.draft.title).toBe("Model Picker");
+      expect(cappedLong.getPages()).toBe(50);
+      expect(cappedState.truncated).toBe(true);
+      expect(cappedState.artifacts[0]?.versions.map((v) => v.origin?.messageId)).toEqual([
+        reportV1Id,
+      ]);
+      expect(cappedState.working?.draft.code).toContain("v3");
+      expect(cappedState.working?.version).toBeNull();
+      expect(cappedState.working?.versionCount).toBeNull();
     }).pipe(
       Effect.provide(
         layerThreadToolkit.pipe(

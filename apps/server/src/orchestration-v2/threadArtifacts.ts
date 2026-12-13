@@ -27,8 +27,8 @@ import * as Effect from "effect/Effect";
 
 import type { ProjectionTimelinePage, ProjectionTimelinePageOptions } from "./ProjectionStore.ts";
 
-const PAGE_LIMIT = 200;
-const MAX_PAGES = 50;
+const PAGE_LIMIT = 500;
+const DEFAULT_MAX_PAGES = 10_000;
 export const WORKING_ARTIFACT_INLINE_MAX_CHARS = 32_000;
 export const DEFAULT_ARTIFACT_READ_MAX_CHARS = 20_000;
 
@@ -77,11 +77,14 @@ export interface DirectWorkingArtifact {
 
 export interface ResolvedWorkingArtifactState {
   readonly ref: WorkingArtifact;
-  readonly artifact: Artifact;
+  readonly key: string;
+  /** Matching artifact bucket from scanned history, or null if resolved directly past a scan cap. */
+  readonly artifact: Artifact | null;
   readonly draft: ArtifactDraft;
-  /** 1-based version number inside `artifact.versions`. */
-  readonly version: number;
-  readonly versionCount: number;
+  /** 1-based version number inside `artifact.versions`, or null when scan truncation prevents exact numbering. */
+  readonly version: number | null;
+  /** Total versions in `artifact.versions`, or null when scan truncation omitted later history. */
+  readonly versionCount: number | null;
 }
 
 export interface ThreadArtifactsState {
@@ -89,6 +92,7 @@ export interface ThreadArtifactsState {
   readonly artifacts: ReadonlyArray<Artifact>;
   readonly workingArtifact: WorkingArtifact | null;
   readonly working: ResolvedWorkingArtifactState | null;
+  readonly truncated: boolean;
 }
 
 function formatRunAuthor(run: OrchestrationV2Run | undefined): string | undefined {
@@ -159,7 +163,9 @@ export function versionIsWorking(
 export const loadThreadArtifacts = Effect.fn("threadArtifacts.loadThreadArtifacts")(function* <E>(
   reader: ThreadArtifactReader<E>,
   thread: Pick<OrchestrationV2AppThread, "id" | "workingArtifact" | "forkedFrom">,
+  options?: { readonly maxPages?: number },
 ) {
+  const maxPages = Math.max(1, options?.maxPages ?? DEFAULT_MAX_PAGES);
   const rows: Array<{
     readonly sourceThreadId: ThreadId;
     readonly messageId: MessageId;
@@ -167,7 +173,8 @@ export const loadThreadArtifacts = Effect.fn("threadArtifacts.loadThreadArtifact
     readonly runId: RunId | null;
   }> = [];
   let afterPosition = -1;
-  for (let pageIndex = 0; pageIndex < MAX_PAGES; pageIndex++) {
+  let truncated = false;
+  for (let pageIndex = 0; pageIndex < maxPages; pageIndex++) {
     const page = yield* reader.getTimelinePage(thread.id, {
       afterPosition,
       limit: PAGE_LIMIT,
@@ -187,6 +194,9 @@ export const loadThreadArtifacts = Effect.fn("threadArtifacts.loadThreadArtifact
     const lastPosition = page.items.at(-1)?.position;
     if (lastPosition === undefined || lastPosition <= afterPosition) break;
     afterPosition = lastPosition;
+    if (pageIndex === maxPages - 1) {
+      truncated = true;
+    }
   }
 
   const runIdsByThread = new Map<ThreadId, Set<RunId>>();
@@ -220,19 +230,41 @@ export const loadThreadArtifacts = Effect.fn("threadArtifacts.loadThreadArtifact
   });
 
   const workingArtifact = thread.workingArtifact ?? null;
-  let workingDraft = workingArtifact ? resolveWorkingArtifact(messages, workingArtifact) : null;
-  // A thread longer than MAX_PAGES may hold the pinned message past the scan window; look it up directly.
+  const resolvedInScan = workingArtifact ? resolveWorkingArtifact(messages, workingArtifact) : null;
+  let workingDraft = resolvedInScan;
+  // If the thread exceeded maxPages, look up the pinned message directly without splicing it into
+  // a truncated version list with a fabricated version number.
   if (workingArtifact && !workingDraft && typeof reader.getThreadRecords === "function") {
     const direct = yield* loadWorkingArtifactDirect(reader, thread);
     if (direct) workingDraft = direct.draft;
   }
-  const scanned = extractArtifacts(messages, workingDraft ?? undefined);
+  const scanned = extractArtifacts(
+    messages,
+    resolvedInScan ?? (truncated ? undefined : (workingDraft ?? undefined)),
+  );
   if (!workingArtifact || !workingDraft) {
     return {
       messages,
       artifacts: scanned,
       workingArtifact,
       working: null,
+      truncated,
+    } satisfies ThreadArtifactsState;
+  }
+  if (truncated && !resolvedInScan) {
+    return {
+      messages,
+      artifacts: scanned,
+      workingArtifact,
+      working: {
+        ref: workingArtifact,
+        key: artifactKey(workingDraft),
+        artifact: null,
+        draft: workingDraft,
+        version: null,
+        versionCount: null,
+      },
+      truncated,
     } satisfies ThreadArtifactsState;
   }
   const { artifacts, artifact, version } = withDraft(scanned, workingDraft);
@@ -242,11 +274,13 @@ export const loadThreadArtifacts = Effect.fn("threadArtifacts.loadThreadArtifact
     workingArtifact,
     working: {
       ref: workingArtifact,
+      key: artifact.key,
       artifact,
       draft: workingDraft,
       version: version + 1,
-      versionCount: artifact.versions.length,
+      versionCount: truncated ? null : artifact.versions.length,
     },
+    truncated,
   } satisfies ThreadArtifactsState;
 });
 
