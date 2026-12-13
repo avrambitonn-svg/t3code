@@ -241,6 +241,85 @@ it.each(["survivor", "reorder"] as const)(
   },
 );
 
+it("sends each discussion seat at its own reasoning level", async () => {
+  const levels = {
+    optionDescriptors: [
+      {
+        id: "effort",
+        label: "Reasoning",
+        type: "select" as const,
+        options: [
+          { id: "low", label: "Low" },
+          { id: "medium", label: "Medium", isDefault: true },
+          { id: "high", label: "High" },
+        ],
+      },
+    ],
+  };
+  const withLevels = <P extends { readonly models: ReadonlyArray<object> }>(provider: P) => ({
+    ...provider,
+    models: provider.models.map((model) => ({ ...model, capabilities: levels })),
+  });
+  const thread = coldClaudeThread("thread-room-levels");
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    providers: [withLevels(CLAUDE_PROVIDER), withLevels(CODEX_PROVIDER)],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
+
+  await userEvent.click(document.querySelector<HTMLElement>("[data-chat-provider-model-picker]")!);
+  await page.getByRole("button", { name: "Discussion", exact: true }).click();
+  await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-room-count]")?.textContent).toBe("2"),
+  );
+  for (const [seat, level] of [
+    [/Options for Claude Opus 4.6/, "High"],
+    [/Options for GPT-5.4/, "Low"],
+  ] as const) {
+    await page.getByRole("button", { name: seat }).click();
+    await page.getByRole("radio", { name: level, exact: true }).click();
+    // The first Escape leaves the seat's options for the speaking order.
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("button", { name: seat })).toBeVisible();
+  }
+  await userEvent.keyboard("{Escape}");
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(document.querySelector("[data-round-table-order]")).toBeNull());
+
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await userEvent.type(editor, "levels check");
+  await userEvent.keyboard("{Enter}");
+  const sent = () => dispatchedCommands().filter((c) => c.type === "message.dispatch");
+  await vi.waitFor(() => expect(sent()).toHaveLength(2), { timeout: 5000 });
+  expect(
+    sent().map((c) => [
+      c.modelSelection?.instanceId,
+      c.modelSelection?.options?.find((option) => option.id === "effort")?.value,
+    ]),
+  ).toEqual([
+    [CLAUDE_PROVIDER.instanceId, "high"],
+    [CODEX_PROVIDER.instanceId, "low"],
+  ]);
+  const key = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+  await vi.waitFor(() => expect(useRoomStore.getState().debates[key]?.speakers).toHaveLength(2));
+  useRoomStore.getState().endDebate(key);
+});
+
 it("keeps provider cards in sync with individual draft seats", async () => {
   using _environment = installFakeEnvironment([], {
     providers: [CODEX_PROVIDER, CLAUDE_PROVIDER],
