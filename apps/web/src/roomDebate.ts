@@ -20,7 +20,23 @@ type Run = Projection["runs"][number];
 const SETTLED_BADLY = new Set<Run["status"]>(["failed", "interrupted", "cancelled", "rolled_back"]);
 
 /** Threads whose next round is being queued right now. */
-const queuing = new Set<string>();
+const queuing = new Map<string, { stopped: boolean; done: Promise<void> }>();
+
+/** Stop must wait for the outstanding queue command before looking for hand-offs to cancel. */
+export async function queueRoomTurns(
+  key: string,
+  work: (stopped: () => boolean) => Promise<void>,
+): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const pending = { stopped: false, done: promise };
+  queuing.set(key, pending);
+  try {
+    await work(() => pending.stopped);
+  } finally {
+    if (queuing.get(key) === pending) queuing.delete(key);
+    resolve();
+  }
+}
 
 function debateRuns(debate: RoomDebate, projection: Projection): ReadonlyArray<Run> {
   const opening = projection.runs.find((run) => run.userMessageId === debate.openingMessageId);
@@ -68,6 +84,11 @@ export async function stopRoomDebate(
 ): Promise<void> {
   const threadKey = scopedThreadKey(ref);
   useRoomStore.getState().endDebate(threadKey);
+  const pending = queuing.get(threadKey);
+  if (pending) {
+    pending.stopped = true;
+    await pending.done;
+  }
   const structure = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(ref));
   const waiting = structure ? queuedRoomRuns(structure.projection) : [];
   for (const run of waiting) {
@@ -150,49 +171,44 @@ export async function advanceRoomDebate(
     roundReachedConsensus(debate, ref, runs)
   ) {
     useRoomStore.getState().endDebate(threadKey);
-    if (useRoomStore.getState().summaryEnabled) await queueRoomSummary(debate);
+    if (useRoomStore.getState().summaryEnabled)
+      await queueRoomTurns(threadKey, () => queueRoomSummary(debate));
     return;
   }
 
-  queuing.add(threadKey);
-  const round = debate.round + 1;
-  let queuedAll = true;
-  for (const speaker of debate.speakers) {
-    const result = await runAtomCommand(
-      appAtomRegistry,
-      threadEnvironment.startTurn,
-      {
-        environmentId: debate.environmentId,
-        input: {
-          threadId: debate.threadId,
-          message: {
-            messageId: newMessageId(),
-            role: "user",
-            text: roomTurnText(speaker.label, round, speaker.role ?? null),
-            attachments: [],
+  await queueRoomTurns(threadKey, async (stopped) => {
+    const round = debate.round + 1;
+
+    for (const speaker of debate.speakers) {
+      if (stopped()) return;
+      const result = await runAtomCommand(
+        appAtomRegistry,
+        threadEnvironment.startTurn,
+        {
+          environmentId: debate.environmentId,
+          input: {
+            threadId: debate.threadId,
+            message: {
+              messageId: newMessageId(),
+              role: "user",
+              text: roomTurnText(speaker.label, round, speaker.role ?? null),
+              attachments: [],
+            },
+            modelSelection: speaker.selection,
+            runtimeMode: debate.runtimeMode,
+            interactionMode: debate.interactionMode,
+            dispatchMode: "queue",
           },
-          modelSelection: speaker.selection,
-          runtimeMode: debate.runtimeMode,
-          interactionMode: debate.interactionMode,
-          dispatchMode: "queue",
         },
-      },
-      { reportFailure: false },
-    );
-    if (result._tag === "Failure") {
-      queuedAll = false;
-      break;
+        { reportFailure: false },
+      );
+      if (result._tag === "Failure") {
+        if (!stopped()) useRoomStore.getState().endDebate(threadKey);
+        return;
+      }
     }
-  }
-  queuing.delete(threadKey);
-  if (!queuedAll) {
-    await stopRoomDebate(ref);
-    return;
-  }
-  // The debate may have been stopped while the round was being queued.
-  if (useRoomStore.getState().debates[threadKey]) {
-    useRoomStore.getState().updateDebate(threadKey, (current) => ({ ...current, round }));
-  } else {
-    await stopRoomDebate(ref);
-  }
+    if (!stopped()) {
+      useRoomStore.getState().updateDebate(threadKey, (current) => ({ ...current, round }));
+    }
+  });
 }

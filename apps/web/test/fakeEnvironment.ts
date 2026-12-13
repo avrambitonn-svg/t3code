@@ -67,6 +67,7 @@ const descriptor = {
   orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
   capabilities: {
     repositoryIdentity: true,
+    threadStop: true,
     sideChats: true,
     freshContext: true,
     worktreeLaunchWithoutBaseRef: true,
@@ -237,6 +238,7 @@ function run(
 }
 
 export interface FakeThread {
+  readonly messages?: OrchestrationV2ThreadProjection["messages"];
   /** Makes this a side chat of that thread. */
   readonly sideChatOf?: ThreadId;
   /** Makes this a subagent the provider started under that thread, which takes no messages. */
@@ -320,9 +322,13 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     createdBy: thread.providerSubagentOf ? "agent" : "user",
     creationSource: thread.providerSubagentOf ? "provider" : "web",
     latestRunId: latest?.id ?? null,
-    activeRunId: null,
+    activeRunId: thread.runs.find((run) => run.status === "running")?.id ?? null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
-    status: latest ? "completed" : "idle",
+    status: thread.runs.some((run) => run.status === "running")
+      ? "running"
+      : latest
+        ? "completed"
+        : "idle",
     pendingRuntimeRequest: null,
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
@@ -385,7 +391,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
     providerThreads: [...(thread.providerThreads ?? [])],
     providerTurns: [],
     runtimeRequests: [...(thread.runtimeRequests ?? [])],
-    messages: [],
+    messages: [...(thread.messages ?? [])],
     plans: [],
     turnItems: [...thread.items],
     checkpointScopes: [],
@@ -429,6 +435,19 @@ const shellSnapshot = (): OrchestrationV2ShellStreamItem => ({
     archivedThreads: [],
   },
 });
+export function publishThread(thread: FakeThread) {
+  threads = threads.map((item) => (item.id === thread.id ? thread : item));
+  publishSnapshots();
+  const subscriber = threadSubscribers.get(thread.id);
+  if (subscriber)
+    Effect.runSync(
+      Queue.offer(subscriber, {
+        kind: "snapshot",
+        snapshotSequence: ++sequence,
+        projection: projectionOf(thread),
+      }),
+    );
+}
 const publishSnapshots = () => {
   for (const subscriber of configSubscribers) {
     Effect.runSync(Queue.offer(subscriber, configSnapshot()));

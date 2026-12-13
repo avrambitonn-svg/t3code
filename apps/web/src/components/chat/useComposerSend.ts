@@ -65,7 +65,7 @@ import {
   collapseExpandedComposerCursor,
 } from "../../composer-logic";
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
-import { stopRoomDebate } from "../../roomDebate";
+import { queueRoomTurns, stopRoomDebate } from "../../roomDebate";
 import { useRoomStore } from "../../roomStore";
 import { roomRoleForSeat, roomTurnText } from "./roomProtocol";
 import { recordPromptSent } from "../GitHubStarPrompt";
@@ -1693,9 +1693,7 @@ export function useComposerSend(input: ComposerSendInput) {
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
       // The user is back: a debate still running in this room gives the floor to this message.
       const roomThreadRef = scopeThreadRef(environmentId, threadIdForSend);
-      if (useRoomStore.getState().debates[scopedThreadKey(roomThreadRef)]) {
-        await stopRoomDebate(roomThreadRef);
-      }
+      await stopRoomDebate(roomThreadRef);
       const finishProjectCheck =
         baseBranchForWorktree === undefined && !sendQueuesBehindSetup && isCurrentRouteThread()
           ? beginWorktreeSetup({ environmentId, threadId: threadIdForSend }, true)
@@ -1726,6 +1724,66 @@ export function useComposerSend(input: ComposerSendInput) {
         },
       });
       const startPromise = finishProjectCheck ? launch.finally(finishProjectCheck) : launch;
+      const seating =
+        roundTableSelections === null
+          ? undefined
+          : queueRoomTurns(scopedThreadKey(roomThreadRef), async (stopped) => {
+              // Queued in order, so each speaker answers after the one before and sees its reply.
+              if ((await startPromise)._tag === "Failure") return;
+              for (const follower of roundTableFollowers) {
+                if (stopped()) return;
+                const followerResult = await startThreadTurn({
+                  environmentId,
+                  input: {
+                    threadId: threadIdForSend,
+                    message: {
+                      messageId: newMessageId(),
+                      role: "user",
+                      text: follower.text,
+                      attachments: [],
+                    },
+                    modelSelection: follower.selection,
+                    runtimeMode,
+                    interactionMode: DEFAULT_INTERACTION_MODE,
+                    dispatchMode: "queue",
+                  },
+                });
+                if (followerResult._tag === "Failure") {
+                  setThreadError(
+                    threadIdForSend,
+                    m(msg("Some round-table models could not join this turn.")),
+                  );
+                  return;
+                }
+              }
+              const firstSpeaker = multipleTargets[0];
+              if (!stopped() && firstSpeaker && useRoomStore.getState().debateEnabled) {
+                useRoomStore.getState().startDebate(scopedThreadKey(roomThreadRef), {
+                  environmentId,
+                  threadId: threadIdForSend,
+                  speakers: [
+                    {
+                      selection: firstSpeaker.selection,
+                      label: roundTableSpeakerLabel(
+                        firstSpeaker.selection,
+                        providerInstanceEntries,
+                      ),
+                      role: roomRolesEnabled ? ("proposer" as const) : undefined,
+                    },
+                    ...roundTableFollowers.map(({ selection, label, role }) => ({
+                      selection,
+                      label,
+                      role,
+                    })),
+                  ],
+                  runtimeMode,
+                  interactionMode: DEFAULT_INTERACTION_MODE,
+                  roundLimit: useRoomStore.getState().roundLimit,
+                  round: 1,
+                  openingMessageId: messageIdForSend,
+                });
+              }
+            });
       if (backgroundThreadRef) {
         try {
           backgroundDraftOpened = Boolean(
@@ -1754,58 +1812,7 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
-        // Queued in order, so each speaker answers after the one before and sees its reply.
-        let roomSeated = roundTableSelections !== null;
-        for (const follower of roundTableFollowers) {
-          const followerResult = await startThreadTurn({
-            environmentId,
-            input: {
-              threadId: threadIdForSend,
-              message: {
-                messageId: newMessageId(),
-                role: "user",
-                text: follower.text,
-                attachments: [],
-              },
-              modelSelection: follower.selection,
-              runtimeMode,
-              interactionMode: DEFAULT_INTERACTION_MODE,
-              dispatchMode: "queue",
-            },
-          });
-          if (followerResult._tag === "Failure") {
-            setThreadError(
-              threadIdForSend,
-              m(msg("Some round-table models could not join this turn.")),
-            );
-            roomSeated = false;
-            break;
-          }
-        }
-        const firstSpeaker = multipleTargets[0];
-        if (roomSeated && firstSpeaker && useRoomStore.getState().debateEnabled) {
-          useRoomStore.getState().startDebate(scopedThreadKey(roomThreadRef), {
-            environmentId,
-            threadId: threadIdForSend,
-            speakers: [
-              {
-                selection: firstSpeaker.selection,
-                label: roundTableSpeakerLabel(firstSpeaker.selection, providerInstanceEntries),
-                role: roomRolesEnabled ? ("proposer" as const) : undefined,
-              },
-              ...roundTableFollowers.map(({ selection, label, role }) => ({
-                selection,
-                label,
-                role,
-              })),
-            ],
-            runtimeMode,
-            interactionMode: DEFAULT_INTERACTION_MODE,
-            roundLimit: useRoomStore.getState().roundLimit,
-            round: 1,
-            openingMessageId: messageIdForSend,
-          });
-        }
+        await seating;
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,

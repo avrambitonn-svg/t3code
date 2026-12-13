@@ -12,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { roomTurnText } from "./chat/roomProtocol";
 import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
@@ -25,6 +26,7 @@ import {
   PROJECT_ID,
   dispatchedCommands,
   installFakeEnvironment,
+  publishThread,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
@@ -270,4 +272,90 @@ it("keeps provider cards in sync with individual draft seats", async () => {
   await expect
     .element(page.getByRole("button", { name: "Claude Opus 4.6", exact: true }))
     .toBeVisible();
+});
+
+function roomThread(
+  name: string,
+  statuses: readonly (
+    | "running"
+    | "queued"
+    | "failed"
+    | "completed"
+    | "cancelled"
+    | "interrupted"
+  )[],
+) {
+  const thread = threadWithHistory(name, statuses.length);
+  const runs = thread.runs.map((run, i) => {
+    const status = statuses[i]!;
+    return {
+      ...run,
+      status,
+      startedAt: status === "queued" ? null : run.startedAt,
+      completedAt: status === "queued" || status === "running" ? null : run.completedAt,
+      queuePosition: status === "queued" ? i + 1 : null,
+    };
+  });
+  return {
+    ...thread,
+    runs,
+    items: thread.items.slice(0, 1),
+    messages: runs.map((run, i) => ({
+      id: run.userMessageId,
+      threadId: thread.id,
+      runId: run.id,
+      nodeId: null,
+      role: "user" as const,
+      createdBy: "user" as const,
+      creationSource: "web" as const,
+      text: i === 0 ? "room question" : roomTurnText("speaker " + i, 1 + Math.floor(i / 3)),
+      attachments: [],
+      streaming: false,
+      createdAt: run.requestedAt,
+      updatedAt: run.requestedAt,
+    })),
+  };
+}
+async function renderRoom(thread: ReturnType<typeof roomThread>) {
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  return render(<AppRoot router={router} />, { router: false });
+}
+it("cancels old room speakers before ordinary stop and resend without a debate", async () => {
+  const thread = roomThread("room-stop", ["running", "queued", "queued"]);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await renderRoom(thread);
+  await page.getByRole("button", { name: "Stop generation", exact: true }).click({ timeout: 5000 });
+  const actions = () =>
+    dispatchedCommands().filter(
+      (c) =>
+        c.type === "queued-run.cancel" || c.type === "thread.stop" || c.type === "message.dispatch",
+    );
+  await vi.waitFor(() =>
+    expect(actions().map((c) => c.type)).toEqual([
+      "queued-run.cancel",
+      "queued-run.cancel",
+      "thread.stop",
+    ]),
+  );
+  publishThread(roomThread("room-stop", ["interrupted", "cancelled", "cancelled"]));
+  await vi.waitFor(() =>
+    expect(document.querySelector('[aria-label="Stop generation"]')).toBeNull(),
+  );
+  await userEvent.type(page.getByTestId("composer-editor"), "try again");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(actions().map((c) => c.type)).toEqual([
+      "queued-run.cancel",
+      "queued-run.cancel",
+      "thread.stop",
+      "message.dispatch",
+    ]),
+  );
 });

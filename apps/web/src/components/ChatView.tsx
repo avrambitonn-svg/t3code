@@ -1,3 +1,4 @@
+import { stopRoomDebate } from "../roomDebate";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
@@ -2241,6 +2242,7 @@ export default function ChatView(props: ChatViewProps) {
       !readEnvironmentScope(activeThread.environmentId, AuthOrchestrationOperateScope)
     )
       return;
+    await stopRoomDebate(scopeThreadRef(environmentId, activeThread.id));
     const result = await interruptThreadTurn({
       environmentId,
       input: { threadId: activeThread.id },
