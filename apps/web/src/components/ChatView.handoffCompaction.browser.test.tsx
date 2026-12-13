@@ -157,6 +157,13 @@ it.each(["survivor", "reorder"] as const)(
     const search = page.getByPlaceholder("Search models...");
     await userEvent.type(search, "GPT-5.4");
     const gpt = page.getByRole("option", { name: "GPT-5.4", exact: false });
+    await userEvent.keyboard("{ArrowRight}");
+    await expect
+      .element(page.getByRole("button", { name: "Participants", exact: true }))
+      .toHaveFocus();
+    expect(document.querySelector("[data-room-count]")?.textContent).toBe("1");
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect.element(search).toHaveFocus();
     await gpt.click();
     const count = () => document.querySelector("[data-room-count]")?.textContent;
     await vi.waitFor(() => expect(count()).toBe("2"));
@@ -185,7 +192,9 @@ it.each(["survivor", "reorder"] as const)(
       await page.getByRole("button", { name: /Remove Claude.*from the round table/ }).click();
       await vi.waitFor(() => expect(count()).toBe("1"));
     } else {
-      await page.getByRole("button", { name: /Move GPT-5.4.*earlier/ }).click();
+      const move = page.getByRole("button", { name: /Move GPT-5.4.*earlier/ });
+      await move.click();
+      expect(document.activeElement?.closest("[data-room-panel]")).toBeTruthy();
     }
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(document.querySelector("[data-round-table-order]")).toBeNull());

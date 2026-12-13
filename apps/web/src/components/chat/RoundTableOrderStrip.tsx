@@ -85,7 +85,10 @@ export function RoundTableOrderStrip({
               size="icon-xs"
               disabled={index === 0}
               aria-label={gt`Move ${{ label }} earlier`}
-              onClick={() => move(index, index - 1)}
+              onClick={(event) => {
+                event.currentTarget.closest<HTMLElement>("[data-room-seat]")?.focus();
+                move(index, index - 1);
+              }}
             >
               <ChevronUpIcon />
             </Button>
@@ -95,7 +98,10 @@ export function RoundTableOrderStrip({
               size="icon-xs"
               disabled={index === selections.length - 1}
               aria-label={gt`Move ${{ label }} later`}
-              onClick={() => move(index, index + 1)}
+              onClick={(event) => {
+                event.currentTarget.closest<HTMLElement>("[data-room-seat]")?.focus();
+                move(index, index + 1);
+              }}
             >
               <ChevronDownIcon />
             </Button>

@@ -308,10 +308,15 @@ export function ComposerModelPicker({
   const gt = useGT();
   const { instanceEntries, modelOptionsByInstance } = pickerProps;
 
-  const [explicitDiscussion, setExplicitDiscussion] = useState(false);
-  // Draft cards can start a discussion without opening the picker.
   const hasRoom = (multipleModelSelections?.length ?? 0) > 1;
-  if (hasRoom && !explicitDiscussion) setExplicitDiscussion(true);
+  const [explicitDiscussion, setExplicitDiscussion] = useState(hasRoom);
+  // Latch a newly created roster once, including one started by draft cards.
+  // A pending switch to Single must win while the store clears the old seats.
+  const [hadRoom, setHadRoom] = useState(hasRoom);
+  if (hadRoom !== hasRoom) {
+    setHadRoom(hasRoom);
+    if (hasRoom) setExplicitDiscussion(true);
+  }
   const discussion = multipleModelsEnabled && (explicitDiscussion || hasRoom);
   const roster = multipleModelSelections ?? [selectedModelSelection];
   const applyRoster = (next: ReadonlyArray<ModelSelection>, keepDiscussion = true) => {

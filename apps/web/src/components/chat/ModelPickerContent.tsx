@@ -1067,12 +1067,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                   e.stopPropagation();
                   return;
                 }
+                const rtlColumns =
+                  props.additiveSelection && pickerContentRef.current?.matches(":dir(rtl)");
                 if (
                   showSidebar &&
                   !e.altKey &&
                   !e.ctrlKey &&
                   !e.metaKey &&
-                  ((e.key === "ArrowLeft" && !e.shiftKey && searchQuery.length === 0) ||
+                  ((e.key === (rtlColumns ? "ArrowRight" : "ArrowLeft") &&
+                    !e.shiftKey &&
+                    searchQuery.length === 0) ||
                     (e.key === "Tab" && e.shiftKey))
                 ) {
                   const sidebar = e.currentTarget
@@ -1097,7 +1101,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 }
                 if (
                   props.onFocusEffort &&
-                  e.key === "ArrowRight" &&
+                  e.key === (rtlColumns ? "ArrowLeft" : "ArrowRight") &&
                   !e.altKey &&
                   !e.ctrlKey &&
                   !e.metaKey &&
@@ -1106,6 +1110,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 ) {
                   e.preventDefault();
                   e.stopPropagation();
+                  // Navigating to the room must never toggle the highlighted model.
+                  if (props.additiveSelection) {
+                    props.onFocusEffort();
+                    return;
+                  }
                   // The column shows the selected model's effort, so a highlighted model is picked
                   // first; the owning popup then moves focus to that model's levels.
                   const highlighted = highlightedModelKeyRef.current

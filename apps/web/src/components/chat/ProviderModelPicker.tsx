@@ -164,6 +164,16 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const [shortBody, setShortBody] = useState(false);
   const [showRoom, setShowRoom] = useState(false);
   const split = shortBody && props.additiveSelection;
+  const observePickerBody = (body: HTMLDivElement | null) => {
+    if (!body || !props.additiveSelection) return;
+    return observeResize(body, ([entry]) => {
+      if (entry)
+        setShortBody(
+          entry.contentRect.height < 280 && body.ownerDocument.documentElement.clientWidth < 640,
+        );
+    });
+  };
+  if (showRoom && !split) setShowRoom(false);
   const docked = props.effortColumn !== undefined;
 
   const activeEntry =
@@ -470,7 +480,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               />
             </span>
           ) : null}
-          {props.isComposerOwned ? (
+          {props.isComposerOwned && !props.multipleTriggerLabel ? (
             <span {...triggerTextProps}>{triggerText}</span>
           ) : (
             <SharedTooltipTrigger
@@ -512,11 +522,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         {props.effortColumn ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
             <div className="flex max-h-(--available-height) flex-col">
-              <div className="flex shrink-0 items-center justify-between border-b border-border empty:hidden">
+              <div className="flex shrink-0 flex-wrap items-center justify-between border-b border-border empty:hidden">
                 {props.roomControls}
                 {split && (
                   <button
                     type="button"
+                    aria-expanded={showRoom}
                     className="me-2 rounded-md bg-muted px-2 py-1 text-xs"
                     onClick={() => {
                       setShowRoom(!showRoom);
@@ -532,21 +543,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               {/* One fixed height, so a model with more options never resizes the popup. Short
                   windows shrink it and keep the footer. */}
               <div
-                ref={(body) => {
-                  if (!body || !props.additiveSelection) return;
-                  return observeResize(body, ([entry]) => {
-                    if (entry)
-                      setShortBody(
-                        entry.contentRect.height < 280 &&
-                          body.ownerDocument.documentElement.clientWidth < 640,
-                      );
-                  });
-                }}
+                ref={observePickerBody}
                 className={cn(
                   "flex h-86.5 min-h-0 max-sm:flex-col",
                   props.additiveSelection
                     ? "max-sm:h-120 max-sm:w-[min(90vw,24rem)]"
                     : "max-sm:h-auto",
+                  split && "[&_[data-model-picker-content]]:flex-1",
                   split && showRoom && "[&_[data-model-picker-content]]:hidden",
                 )}
               >
@@ -556,15 +559,20 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   className={cn(
                     "flex min-h-0 w-48 flex-col sm:shrink-0 border-s border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-s-0",
                     props.additiveSelection && "sm:w-60",
-                    split && !showRoom && "hidden",
+                    split && (showRoom ? "flex-1" : "hidden"),
                   )}
                   onKeyDown={(event) => {
                     if (
                       props.additiveSelection &&
-                      (event.target as HTMLElement).closest("input, [role=switch]")
+                      event.target instanceof Element &&
+                      event.target.closest("input, [role=switch]")
                     )
                       return;
-                    if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
+                    const backKey =
+                      props.additiveSelection && event.currentTarget.matches(":dir(rtl)")
+                        ? "ArrowRight"
+                        : "ArrowLeft";
+                    if (event.key !== backKey || event.altKey || event.ctrlKey || event.metaKey)
                       return;
                     event.preventDefault();
                     event.stopPropagation();
