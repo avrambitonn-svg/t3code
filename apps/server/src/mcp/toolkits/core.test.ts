@@ -46,7 +46,10 @@ import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
-import { formatWorkingArtifactContext } from "../../orchestration-v2/threadArtifacts.ts";
+import {
+  findThreadArtifact,
+  formatWorkingArtifactContext,
+} from "../../orchestration-v2/threadArtifacts.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
@@ -1480,6 +1483,24 @@ it.effect(
       });
       expect(repeatContext).toContain("Pinned working artifact unchanged");
       expect(repeatContext).not.toContain("<h1>v1</h1>");
+
+      // An artifact that started title-keyed and later gained `id=second` stays findable by `html:id:second`.
+      const promoted = extractArtifacts([
+        {
+          id: MessageId.make("p1"),
+          text: '```html title="Dashboard"\n<html><body>1</body></html>\n```',
+        },
+        {
+          id: MessageId.make("p2"),
+          text: '```html title="Dashboard" id=second\n<html><body>2</body></html>\n```',
+        },
+        {
+          id: MessageId.make("p3"),
+          text: '```html title="New Title" id=second\n<html><body>3</body></html>\n```',
+        },
+      ]);
+      expect(promoted).toHaveLength(1);
+      expect(findThreadArtifact(promoted, { key: "html:id:second" })?.key).toBe("html:dashboard");
     }).pipe(
       Effect.provide(
         layerThreadToolkit.pipe(

@@ -144,7 +144,7 @@ export function areSimilarArtifactTitles(a: string, b: string): boolean {
   return distance <= 2 && distance / maxLen <= 0.2;
 }
 
-function idFromInfo(info: string): string | null {
+export function extractArtifactFenceId(info: string): string | null {
   const match = /(?:^|\s)id\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"']+))/i.exec(info);
   const value = (match?.[1] ?? match?.[2] ?? match?.[3] ?? "").trim();
   return value || null;
@@ -290,7 +290,7 @@ function messageFences(
       match[3] ?? "",
       titleFromInfo(info),
       fallbacks,
-      idFromInfo(info),
+      extractArtifactFenceId(info),
     );
     if (draft) {
       drafts.push({
@@ -325,17 +325,15 @@ export function extractArtifacts(
   answer?: ArtifactDraft,
   fallbacks: ArtifactTitleFallbacks = DEFAULT_ARTIFACT_TITLE_FALLBACKS,
 ): ReadonlyArray<Artifact> {
-  const byKey = new Map<
-    string,
-    {
-      id?: string;
-      kind: ArtifactKind;
-      title: string;
-      normalizedTitle: string;
-      isAnswer: boolean;
-      versions: ArtifactVersion[];
-    }
-  >();
+  type ArtifactBucket = {
+    id?: string;
+    kind: ArtifactKind;
+    title: string;
+    normalizedTitle: string;
+    isAnswer: boolean;
+    versions: ArtifactVersion[];
+  };
+  const byKey = new Map<string, ArtifactBucket>();
   const answerTitleKey =
     answer?.origin?.fence === null ? normalizeArtifactTitleKey(answer.title) : null;
   for (const message of messages) {
@@ -361,6 +359,7 @@ export function extractArtifacts(
           }
         }
         if (!existing) {
+          const similarMatches: ArtifactBucket[] = [];
           for (const candidate of byKey.values()) {
             if (
               !candidate.isAnswer &&
@@ -368,9 +367,12 @@ export function extractArtifacts(
               !(candidate.id && draft.id && candidate.id !== draft.id) &&
               areSimilarArtifactTitles(candidate.normalizedTitle, normalizedTitle)
             ) {
-              existing = candidate;
-              break;
+              similarMatches.push(candidate);
             }
+          }
+          // Merge by title only when unambiguous; two siblings sharing a title stay separate.
+          if (similarMatches.length === 1) {
+            existing = similarMatches[0];
           }
         }
       }
@@ -433,16 +435,19 @@ export function withDraft(
         )
       : undefined) ??
     (!isAnswer
-      ? artifacts.find(
-          (artifact) =>
-            !artifact.key.startsWith("answer:") &&
-            artifact.kind === draft.kind &&
-            !(artifact.id && draft.id && artifact.id !== draft.id) &&
-            areSimilarArtifactTitles(
-              normalizeArtifactTitleKey(artifact.title),
-              draftNormalizedTitle,
-            ),
-        )
+      ? (() => {
+          const similarMatches = artifacts.filter(
+            (artifact) =>
+              !artifact.key.startsWith("answer:") &&
+              artifact.kind === draft.kind &&
+              !(artifact.id && draft.id && artifact.id !== draft.id) &&
+              areSimilarArtifactTitles(
+                normalizeArtifactTitleKey(artifact.title),
+                draftNormalizedTitle,
+              ),
+          );
+          return similarMatches.length === 1 ? similarMatches[0] : undefined;
+        })()
       : undefined);
   if (found) {
     const version = found.versions.findIndex(

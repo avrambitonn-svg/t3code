@@ -248,10 +248,21 @@ export function findThreadArtifact(
     const lower = key.toLowerCase();
     const byLower = artifacts.find((candidate) => candidate.key.toLowerCase() === lower);
     if (byLower) return byLower;
+    const explicitIdKey = /^(html|svg|react|markdown):id:(.+)$/i.exec(key);
+    if (explicitIdKey) {
+      const wantedKind = explicitIdKey[1]!.toLowerCase();
+      const wantedId = normalizeArtifactId(explicitIdKey[2]!);
+      if (wantedId) {
+        const byExplicitKey = artifacts.find(
+          (candidate) => candidate.kind === wantedKind && candidate.id === wantedId,
+        );
+        if (byExplicitKey) return byExplicitKey;
+      }
+    }
     const normalizedId = normalizeArtifactId(key);
     if (normalizedId) {
-      const byId = artifacts.find((candidate) => candidate.id === normalizedId);
-      if (byId) return byId;
+      const byId = artifacts.filter((candidate) => candidate.id === normalizedId);
+      if (byId.length === 1) return byId[0]!;
     }
     return null;
   }

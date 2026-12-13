@@ -1,5 +1,6 @@
 import { MessageId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import { extractFenceId } from "../components/chat/MarkdownCodeBlock.logic";
 import {
   ARTIFACT_PREVIEW_ERROR_MESSAGE_TYPE,
   parseArtifactPreviewErrorMessage,
@@ -199,5 +200,30 @@ describe("stable artifact identity", () => {
     expect(transitioned).toHaveLength(2);
     expect(transitioned[0]!.versions).toHaveLength(4);
     expect(transitioned[1]!.key).toBe("html:id:other-widget");
+
+    // When two explicit-id siblings share a title, an un-id'd block must not guess one of them.
+    const ambiguous = extractArtifacts([
+      message(
+        "a1",
+        '```html id="left"\n<!doctype html><html><head><title>Dashboard</title></head><body>L</body></html>\n```',
+      ),
+      message(
+        "a2",
+        '```html id="right"\n<!doctype html><html><head><title>Dashboard</title></head><body>R</body></html>\n```',
+      ),
+      message(
+        "a3",
+        "```html\n<!doctype html><html><head><title>Dashboard</title></head><body>?</body></html>\n```",
+      ),
+    ]);
+    expect(ambiguous.map((item) => [item.key, item.versions.length])).toEqual([
+      ["html:id:left", 1],
+      ["html:id:right", 1],
+      ["html:dashboard", 1],
+    ]);
+
+    // Spaces around `id = ...` parse identically in markdown fence metadata and shared extraction.
+    expect(extractFenceId('id = "spaced-id" title="Demo"')).toBe("spaced-id");
+    expect(extractFenceId("id = bare-id")).toBe("bare-id");
   });
 });
