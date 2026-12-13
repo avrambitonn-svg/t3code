@@ -29,6 +29,7 @@ export const DEFAULT_ARTIFACT_TITLE_FALLBACKS: ArtifactTitleFallbacks = {
 
 export interface ArtifactVersion {
   readonly id?: string;
+  readonly untitled?: true;
   readonly origin?: ArtifactOrigin;
   readonly code: string;
   readonly language: string;
@@ -43,6 +44,7 @@ export interface ArtifactDraft extends ArtifactVersion {
 export interface Artifact {
   readonly key: string;
   readonly id?: string;
+  readonly untitled?: true;
   readonly kind: ArtifactKind;
   readonly title: string;
   /** Oldest first: a later fence with the same key is the next version. */
@@ -51,7 +53,86 @@ export interface Artifact {
 
 const REACT_LANGUAGES = new Set(["jsx", "tsx", "react"]);
 const MIN_HTML_LENGTH = 160;
-const FENCE_PATTERN = /^[ \t]{0,3}(`{3,}|~{3,})([^\n`]*)\n([\s\S]*?)\n[ \t]{0,3}\1[ \t]*$/gm;
+const TRAILING_VERSION_PATTERN =
+  /(?:\s*[-–—·•:|/(]\s*|\s+)(?:v\d+(?:\.\d+)*|ver(?:sion)?\s*\d+(?:\.\d+)*|גרסה\s*\d+(?:\.\d+)*)\s*\)?$/iu;
+
+interface ParsedFence {
+  readonly language: string;
+  readonly info: string;
+  readonly body: string;
+  readonly fenceStart: number;
+  readonly closed: boolean;
+}
+
+/**
+ * CommonMark fenced code block scanner shared by both closed-artifact extraction and unclosed
+ * fence detection, so a block closed with a longer fence (e.g. 3 opening, 4 closing) is always
+ * parsed identically by both.
+ */
+function scanCodeFences(text: string): ReadonlyArray<ParsedFence> {
+  if (!text.includes("```") && !text.includes("~~~")) return [];
+  const normalized = text.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  const fences: ParsedFence[] = [];
+  let open: {
+    readonly marker: "`" | "~";
+    readonly length: number;
+    readonly language: string;
+    readonly info: string;
+    readonly fenceStart: number;
+    readonly bodyLines: string[];
+  } | null = null;
+  let offset = 0;
+  for (const line of lines) {
+    if (open === null) {
+      const match = /^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$/.exec(line);
+      if (match) {
+        const markerRun = match[1]!;
+        const info = match[2] ?? "";
+        const marker = markerRun[0] as "`" | "~";
+        // CommonMark: a backtick fence info string cannot contain backticks.
+        if (marker === "`" && info.includes("`")) {
+          offset += line.length + 1;
+          continue;
+        }
+        const language = info.trim().split(/[\s{:]/)[0] ?? "";
+        open = {
+          marker,
+          length: markerRun.length,
+          language,
+          info,
+          fenceStart: offset,
+          bodyLines: [],
+        };
+      }
+    } else {
+      const close = /^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+      if (close && close[1]![0] === open.marker && close[1]!.length >= open.length) {
+        fences.push({
+          language: open.language,
+          info: open.info,
+          body: open.bodyLines.join("\n"),
+          fenceStart: open.fenceStart,
+          closed: true,
+        });
+        open = null;
+      } else {
+        open.bodyLines.push(line);
+      }
+    }
+    offset += line.length + 1;
+  }
+  if (open !== null) {
+    fences.push({
+      language: open.language,
+      info: open.info,
+      body: open.bodyLines.join("\n"),
+      fenceStart: open.fenceStart,
+      closed: false,
+    });
+  }
+  return fences;
+}
 
 function normalizeCode(code: string): string {
   return code.replace(/\r\n/g, "\n").replace(/\n+$/, "");
@@ -87,9 +168,6 @@ function looksLikeReactComponent(code: string): boolean {
     (/export\s+default/.test(code) || /(?:function|const)\s+[A-Z]\w*/.test(code))
   );
 }
-
-const TRAILING_VERSION_PATTERN =
-  /(?:\s*[-–—·•:|/(]\s*|\s+)(?:v\d+(?:\.\d+)*|ver(?:sion)?\s*\d+(?:\.\d+)*|גרסה\s*\d+(?:\.\d+)*)\s*\)?$/iu;
 
 export function normalizeArtifactId(raw: string): string {
   return raw
@@ -132,7 +210,7 @@ function boundedLevenshtein(a: string, b: string, maxDistance: number): number {
   return previous[b.length]!;
 }
 
-/** True when two normalized title keys differ only by a minor typo/edit (never distinct numbers). */
+/** True when two normalized title keys differ only by a minor typo/edit (never distinct labels or numbers). */
 export function areSimilarArtifactTitles(a: string, b: string): boolean {
   if (a === b) return true;
   const minLen = Math.min(a.length, b.length);
@@ -140,6 +218,22 @@ export function areSimilarArtifactTitles(a: string, b: string): boolean {
   if (minLen < 6) return false;
   // Never merge distinct numbered titles like "Chart 1" and "Chart 2".
   if (a.replace(/\D+/g, " ").trim() !== b.replace(/\D+/g, " ").trim()) return false;
+  // Never merge distinct short-token labels like "Option A" vs "Option B" or "Plan EN" vs "Plan HE".
+  const tokensA = a.split(" ");
+  const tokensB = b.split(" ");
+  if (tokensA.length === tokensB.length && tokensA.length > 1) {
+    let diffIndex = -1;
+    let diffCount = 0;
+    for (let i = 0; i < tokensA.length; i++) {
+      if (tokensA[i] !== tokensB[i]) {
+        diffIndex = i;
+        diffCount += 1;
+      }
+    }
+    if (diffCount === 1 && Math.min(tokensA[diffIndex]!.length, tokensB[diffIndex]!.length) <= 2) {
+      return false;
+    }
+  }
   const distance = boundedLevenshtein(a, b, 2);
   return distance <= 2 && distance / maxLen <= 0.2;
 }
@@ -207,11 +301,13 @@ export function artifactFromFence(
   }
   if (lang === "svg" || (lang === "xml" && /^\s*(?:<\?xml[^>]*>\s*)?<svg[\s>]/i.test(code))) {
     if (!/<svg[\s>]/i.test(code) || !/<\/svg>\s*$/i.test(code)) return null;
+    const explicitTitle = named ?? titleFromSvg(code);
     return {
       kind: "svg",
       language: "svg",
       code,
-      title: named ?? titleFromSvg(code) ?? fallbacks.svg,
+      title: explicitTitle ?? fallbacks.svg,
+      ...(explicitTitle ? {} : { untitled: true as const }),
       ...idProp,
     };
   }
@@ -219,22 +315,26 @@ export function artifactFromFence(
     const isDocument = /<!doctype html|<html[\s>]|<body[\s>]/i.test(code);
     if (!isDocument && code.length < MIN_HTML_LENGTH) return null;
     if (!/<[a-z][\s\S]*>/i.test(code)) return null;
+    const explicitTitle = named ?? titleFromHtml(code);
     return {
       kind: "html",
       language: "html",
       code,
-      title: named ?? titleFromHtml(code) ?? fallbacks.html,
+      title: explicitTitle ?? fallbacks.html,
+      ...(explicitTitle ? {} : { untitled: true as const }),
       ...idProp,
     };
   }
   if (REACT_LANGUAGES.has(lang)) {
     if (!looksLikeReactComponent(code)) return null;
     const name = componentName(code);
+    const explicitTitle = named ?? (name ? spacedName(name) : null);
     return {
       kind: "react",
       language: lang === "react" ? "jsx" : lang,
       code,
-      title: named ?? (name ? spacedName(name) : fallbacks.react),
+      title: explicitTitle ?? fallbacks.react,
+      ...(explicitTitle ? {} : { untitled: true as const }),
       ...idProp,
     };
   }
@@ -242,13 +342,14 @@ export function artifactFromFence(
 }
 
 export function artifactKey(
-  draft: Pick<ArtifactDraft, "kind" | "title" | "origin" | "id">,
+  draft: Pick<ArtifactDraft, "kind" | "title" | "origin" | "id" | "untitled">,
 ): string {
   if (draft.origin?.fence === null) return `answer:${normalizeArtifactTitleKey(draft.title)}`;
   if (draft.id) {
     const normalized = normalizeArtifactId(draft.id);
     if (normalized) return `${draft.kind}:id:${normalized}`;
   }
+  if (draft.untitled) return `${draft.kind}:untitled`;
   return `${draft.kind}:${normalizeArtifactTitleKey(draft.title)}`;
 }
 
@@ -281,21 +382,19 @@ function messageFences(
   fallbacks: ArtifactTitleFallbacks,
 ): ArtifactDraft[] {
   const drafts: ArtifactDraft[] = [];
-  if (!message.text.includes("```") && !message.text.includes("~~~")) return drafts;
-  for (const match of message.text.replace(/\r\n/g, "\n").matchAll(FENCE_PATTERN)) {
-    const info = match[2] ?? "";
-    const language = info.trim().split(/[\s{:]/)[0] ?? "";
+  for (const fence of scanCodeFences(message.text)) {
+    if (!fence.closed) continue;
     const draft = artifactFromFence(
-      language,
-      match[3] ?? "",
-      titleFromInfo(info),
+      fence.language,
+      fence.body,
+      titleFromInfo(fence.info),
       fallbacks,
-      extractArtifactFenceId(info),
+      extractArtifactFenceId(fence.info),
     );
     if (draft) {
       drafts.push({
         ...draft,
-        origin: { messageId: message.id, fence: match.index },
+        origin: { messageId: message.id, fence: fence.fenceStart },
         ...(message.author === undefined ? {} : { author: message.author }),
       });
     }
@@ -327,6 +426,7 @@ export function extractArtifacts(
 ): ReadonlyArray<Artifact> {
   type ArtifactBucket = {
     id?: string;
+    untitled?: true;
     kind: ArtifactKind;
     title: string;
     normalizedTitle: string;
@@ -348,7 +448,11 @@ export function extractArtifacts(
       const key = artifactKey(draft);
       const isAnswer = draft.origin?.fence === null;
       const normalizedTitle = normalizeArtifactTitleKey(draft.title);
-      let existing = byKey.get(key);
+      const directByKey = byKey.get(key);
+      // Only take the direct key match unconditionally when the explicit id matches too; if an
+      // earlier title-keyed bucket later adopted an id, fall through to check sibling ambiguity.
+      let existing =
+        directByKey && (isAnswer || directByKey.id === draft.id) ? directByKey : undefined;
       if (!existing && !isAnswer) {
         if (draft.id) {
           for (const candidate of byKey.values()) {
@@ -358,11 +462,12 @@ export function extractArtifacts(
             }
           }
         }
-        if (!existing) {
+        if (!existing && !draft.untitled) {
           const similarMatches: ArtifactBucket[] = [];
           for (const candidate of byKey.values()) {
             if (
               !candidate.isAnswer &&
+              !candidate.untitled &&
               candidate.kind === draft.kind &&
               !(candidate.id && draft.id && candidate.id !== draft.id) &&
               areSimilarArtifactTitles(candidate.normalizedTitle, normalizedTitle)
@@ -377,8 +482,15 @@ export function extractArtifacts(
         }
       }
       if (!existing) {
-        byKey.set(key, {
+        let mapKey = key;
+        if (byKey.has(mapKey)) {
+          let suffix = 2;
+          while (byKey.has(`${key}#${suffix}`)) suffix += 1;
+          mapKey = `${key}#${suffix}`;
+        }
+        byKey.set(mapKey, {
           ...(draft.id ? { id: draft.id } : {}),
+          ...(draft.untitled ? { untitled: true as const } : {}),
           kind: draft.kind,
           title: draft.title,
           normalizedTitle,
@@ -390,12 +502,14 @@ export function extractArtifacts(
         existing.title = draft.title;
         existing.normalizedTitle = normalizedTitle;
         if (!existing.id && draft.id) existing.id = draft.id;
+        if (!draft.untitled) delete existing.untitled;
       }
     }
   }
   return [...byKey.entries()].map(([key, value]) => ({
     key,
     ...(value.id ? { id: value.id } : {}),
+    ...(value.untitled ? { untitled: true as const } : {}),
     kind: value.kind,
     title: value.title,
     versions: value.versions,
@@ -414,31 +528,37 @@ export function withDraft(
   const key = artifactKey(draft);
   const isAnswer = draft.origin?.fence === null;
   const draftNormalizedTitle = normalizeArtifactTitleKey(draft.title);
-  const found =
-    artifacts.find((artifact) => artifact.key === key) ??
-    (!isAnswer && draft.id
+  // Match exact origin first so a detached/library draft without `id` still lands in its own artifact.
+  const byOrigin = draft.origin
+    ? artifacts.find((artifact) =>
+        artifact.versions.some(
+          (candidate) =>
+            candidate.origin?.messageId === draft.origin?.messageId &&
+            candidate.origin?.fence === draft.origin?.fence &&
+            candidate.code === draft.code,
+        ),
+      )
+    : undefined;
+  const byExplicitId =
+    !byOrigin && !isAnswer && draft.id
       ? artifacts.find(
           (artifact) =>
             !artifact.key.startsWith("answer:") &&
             artifact.kind === draft.kind &&
             artifact.id === draft.id,
         )
-      : undefined) ??
-    (draft.origin
-      ? artifacts.find((artifact) =>
-          artifact.versions.some(
-            (candidate) =>
-              candidate.origin?.messageId === draft.origin?.messageId &&
-              candidate.origin?.fence === draft.origin?.fence &&
-              candidate.code === draft.code,
-          ),
-        )
-      : undefined) ??
-    (!isAnswer
+      : undefined;
+  const byExactKey =
+    !byOrigin && !byExplicitId
+      ? artifacts.find((artifact) => artifact.key === key && (isAnswer || artifact.id === draft.id))
+      : undefined;
+  const bySimilarTitle =
+    !byOrigin && !byExplicitId && !byExactKey && !isAnswer && !draft.untitled
       ? (() => {
           const similarMatches = artifacts.filter(
             (artifact) =>
               !artifact.key.startsWith("answer:") &&
+              !artifact.untitled &&
               artifact.kind === draft.kind &&
               !(artifact.id && draft.id && artifact.id !== draft.id) &&
               areSimilarArtifactTitles(
@@ -448,7 +568,8 @@ export function withDraft(
           );
           return similarMatches.length === 1 ? similarMatches[0] : undefined;
         })()
-      : undefined);
+      : undefined;
+  const found = byOrigin ?? byExplicitId ?? byExactKey ?? bySimilarTitle;
   if (found) {
     const version = found.versions.findIndex(
       (candidate) =>
@@ -472,6 +593,7 @@ export function withDraft(
   const alone: Artifact = {
     key,
     ...(draft.id ? { id: draft.id } : {}),
+    ...(draft.untitled ? { untitled: true as const } : {}),
     kind: draft.kind,
     title: draft.title,
     versions: [draft],
@@ -487,46 +609,13 @@ export interface UnclosedCodeFence {
 
 /** Returns the trailing unclosed fenced code block when a message was cut off mid-code. */
 export function unclosedCodeFence(text: string): UnclosedCodeFence | null {
-  if (!text.includes("```") && !text.includes("~~~")) return null;
-  const normalized = text.replace(/\r\n/g, "\n");
-  let open: {
-    readonly marker: "`" | "~";
-    readonly length: number;
-    readonly language: string;
-    readonly title: string | null;
-    readonly fenceStart: number;
-  } | null = null;
-  let offset = 0;
-  for (const line of normalized.split("\n")) {
-    if (open === null) {
-      const match = /^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$/.exec(line);
-      if (match) {
-        const markerRun = match[1]!;
-        const info = match[2] ?? "";
-        const marker = markerRun[0] as "`" | "~";
-        // CommonMark: a backtick fence info string cannot contain backticks.
-        if (marker === "`" && info.includes("`")) {
-          offset += line.length + 1;
-          continue;
-        }
-        const language = info.trim().split(/[\s{:]/)[0] ?? "";
-        open = {
-          marker,
-          length: markerRun.length,
-          language,
-          title: titleFromInfo(info),
-          fenceStart: offset,
-        };
-      }
-    } else {
-      const close = /^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
-      if (close && close[1]![0] === open.marker && close[1]!.length >= open.length) {
-        open = null;
-      }
-    }
-    offset += line.length + 1;
-  }
-  return open ? { language: open.language, title: open.title, fenceStart: open.fenceStart } : null;
+  const last = scanCodeFences(text).at(-1);
+  if (!last || last.closed) return null;
+  return {
+    language: last.language,
+    title: titleFromInfo(last.info),
+    fenceStart: last.fenceStart,
+  };
 }
 
 export function hasUnclosedCodeFence(text: string): boolean {

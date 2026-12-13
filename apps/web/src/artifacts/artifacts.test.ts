@@ -225,5 +225,63 @@ describe("stable artifact identity", () => {
     // Spaces around `id = ...` parse identically in markdown fence metadata and shared extraction.
     expect(extractFenceId('id = "spaced-id" title="Demo"')).toBe("spaced-id");
     expect(extractFenceId("id = bare-id")).toBe("bare-id");
+
+    // Distinct short distinguishing labels like "Option A" vs "Option B" must not merge.
+    const options = extractArtifacts([
+      message(
+        "o1",
+        "```html\n<!doctype html><html><head><title>Option A</title></head><body>a</body></html>\n```",
+      ),
+      message(
+        "o2",
+        "```html\n<!doctype html><html><head><title>Option B</title></head><body>b</body></html>\n```",
+      ),
+    ]);
+    expect(options).toHaveLength(2);
+
+    // Untitled fallback artifacts keep a locale-independent key and do not collide with "Web page".
+    const untitledAndNamed = extractArtifacts([
+      message("u1", "```html\n<!doctype html><html><body>untitled</body></html>\n```"),
+      message(
+        "u2",
+        "```html\n<!doctype html><html><head><title>Web page</title></head><body>named</body></html>\n```",
+      ),
+    ]);
+    expect(untitledAndNamed.map((item) => item.key)).toEqual(["html:untitled", "html:web page"]);
+
+    // A fence opened with 3 backticks and closed with 4 backticks is both closed and extractable.
+    const longerCloser = message(
+      "lc1",
+      '```html title="Longer"\n<!doctype html><html><body>ok</body></html>\n````',
+    );
+    expect(hasUnclosedCodeFence(longerCloser.text)).toBe(false);
+    expect(extractArtifacts([longerCloser])).toHaveLength(1);
+
+    // A title-keyed artifact that later adopts `id=left` must not absorb an un-id'd block once `id=right` exists.
+    const promotedSiblingAmbiguity = extractArtifacts([
+      message("p0", '```html title="Dashboard"\n<!doctype html><html><body>0</body></html>\n```'),
+      message(
+        "p1",
+        '```html title="Dashboard" id=left\n<!doctype html><html><body>1</body></html>\n```',
+      ),
+      message(
+        "p2",
+        '```html title="Dashboard" id=right\n<!doctype html><html><body>2</body></html>\n```',
+      ),
+      message("p3", '```html title="Dashboard"\n<!doctype html><html><body>3</body></html>\n```'),
+    ]);
+    expect(
+      promotedSiblingAmbiguity.map((item) => item.versions.map((v) => v.origin?.messageId)),
+    ).toEqual([["p0", "p1"], ["p2"], ["p3"]]);
+
+    // Opening a detached library draft (lacking `id`) still lands in its original artifact by origin.
+    const { id: _strippedId, ...withoutId } = {
+      kind: ambiguous[1]!.kind,
+      title: ambiguous[1]!.title,
+      ...ambiguous[1]!.versions[0]!,
+    };
+    const openedByOrigin = withDraft(ambiguous, withoutId);
+    expect(openedByOrigin.artifact.key).toBe("html:id:right");
+    expect(openedByOrigin.version).toBe(0);
   });
 });
