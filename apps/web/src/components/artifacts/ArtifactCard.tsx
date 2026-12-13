@@ -8,14 +8,16 @@ import {
   AtomIcon,
   FileTextIcon,
   ImageIcon,
+  TriangleAlertIcon,
   type LucideIcon,
 } from "lucide-react";
 
 import type { ArtifactDraft, ArtifactKind } from "../../artifacts/artifacts";
 import { artifactKey } from "../../artifacts/artifacts";
 import { useArtifactLibraryStore } from "../../artifacts/artifactLibraryStore";
-import { useArtifactStore } from "../../artifacts/artifactStore";
+import { artifactVersionErrorKey, useArtifactStore } from "../../artifacts/artifactStore";
 import { useRightPanelStore } from "../../rightPanelStore";
+import { Badge } from "../ui/badge";
 
 export const ARTIFACT_KIND_ICON: Record<ArtifactKind, LucideIcon> = {
   html: AppWindowIcon,
@@ -48,6 +50,8 @@ export function ArtifactCard({
   const lines = draft.code.split("\n").length;
   const title = draft.title;
   const threadKey = scopedThreadKey(threadRef);
+  const versionErrorKey = artifactVersionErrorKey(threadKey, draft);
+  const hasPreviewError = useArtifactStore((state) => Boolean(state.errors[versionErrorKey]));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the library in the sidebar lists every artifact a reply wrote, so each one is recorded when the chat shows it
   useEffect(() => {
     useArtifactLibraryStore.getState().remember({
@@ -76,7 +80,15 @@ export function ArtifactCard({
         <Icon className="size-5" strokeWidth={1.6} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 px-3.5 py-2.5">
-        <span className="truncate text-sm font-medium text-foreground">{draft.title}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-sm font-medium text-foreground">{draft.title}</span>
+          {hasPreviewError ? (
+            <Badge variant="error" size="sm" data-artifact-error-badge>
+              <TriangleAlertIcon />
+              <T context="badge when an artifact preview throws a JavaScript error">Error</T>
+            </Badge>
+          ) : null}
+        </span>
         <span className="truncate text-xs text-muted-foreground">
           <ArtifactKindLabel kind={draft.kind} />
           {" · "}

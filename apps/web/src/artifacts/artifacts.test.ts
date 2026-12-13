@@ -1,6 +1,11 @@
 import { MessageId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  ARTIFACT_PREVIEW_ERROR_MESSAGE_TYPE,
+  parseArtifactPreviewErrorMessage,
+} from "./artifactPreview";
+import { artifactVersionErrorKey, useArtifactStore } from "./artifactStore";
+import {
   answerDraft,
   artifactFileName,
   artifactFromFence,
@@ -76,5 +81,36 @@ describe("unclosed code fences", () => {
     expect(hasUnclosedCodeFence("Inline ```code``` stays prose")).toBe(false);
     expect(hasUnclosedCodeFence("````md\n```html\n<div>nested</div>\n```\nstill open")).toBe(true);
     expect(hasUnclosedCodeFence("````md\n```html\n<div>nested</div>\n```\n````")).toBe(false);
+  });
+});
+
+describe("preview error reporting", () => {
+  it("accepts only error messages carrying the matching frame token and tracks errors per version", () => {
+    expect(
+      parseArtifactPreviewErrorMessage(
+        { type: ARTIFACT_PREVIEW_ERROR_MESSAGE_TYPE, token: "tok-1", message: "ReferenceError: x" },
+        "tok-1",
+      ),
+    ).toBe("ReferenceError: x");
+    expect(
+      parseArtifactPreviewErrorMessage(
+        { type: ARTIFACT_PREVIEW_ERROR_MESSAGE_TYPE, token: "tok-2", message: "ReferenceError: x" },
+        "tok-1",
+      ),
+    ).toBeNull();
+    expect(
+      parseArtifactPreviewErrorMessage({ type: "other", token: "tok-1", message: "err" }, "tok-1"),
+    ).toBeNull();
+
+    const v1 = artifactFromFence("html", "<!doctype html><html><body>v1</body></html>", "Demo")!;
+    const v2 = artifactFromFence("html", "<!doctype html><html><body>v2</body></html>", "Demo")!;
+    const k1 = artifactVersionErrorKey("env:thread", v1);
+    const k2 = artifactVersionErrorKey("env:thread", v2);
+    expect(k1).not.toBe(k2);
+    useArtifactStore.getState().setError(k1, "TypeError: boom");
+    expect(useArtifactStore.getState().errors[k1]).toBe("TypeError: boom");
+    expect(useArtifactStore.getState().errors[k2]).toBeUndefined();
+    useArtifactStore.getState().setError(k1, null);
+    expect(useArtifactStore.getState().errors[k1]).toBeUndefined();
   });
 });

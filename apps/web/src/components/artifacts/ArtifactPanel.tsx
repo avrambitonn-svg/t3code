@@ -13,10 +13,14 @@ import {
   PinOffIcon,
   RotateCwIcon,
   ShapesIcon,
+  TriangleAlertIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
-import { buildArtifactDocument } from "../../artifacts/artifactPreview";
+import {
+  buildArtifactDocument,
+  parseArtifactPreviewErrorMessage,
+} from "../../artifacts/artifactPreview";
 import {
   artifactFileName,
   extractArtifacts,
@@ -27,7 +31,7 @@ import {
   type ArtifactDraft,
   type ArtifactKind,
 } from "../../artifacts/artifacts";
-import { useArtifactStore } from "../../artifacts/artifactStore";
+import { artifactVersionErrorKey, useArtifactStore } from "../../artifacts/artifactStore";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useTheme } from "../../hooks/useTheme";
 import { useQuietThreadProjection, useTimelineVisibleTurnItems } from "../../state/entities";
@@ -35,6 +39,7 @@ import { useMessageHistory } from "../chat/citationProcedure";
 import { ArtifactText } from "./ArtifactText";
 import { useWorkingArtifact } from "./useWorkingArtifact";
 import { cn } from "~/lib/utils";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
@@ -64,28 +69,49 @@ function ArtifactFrame(props: {
   readonly language: string;
   readonly title: string;
   readonly dark: boolean;
+  readonly onError?: (message: string) => void;
 }) {
-  const { kind, code, language, dark } = props;
+  const { kind, code, language, dark, onError } = props;
+  const frameToken = useId();
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const reportError = useEffectEvent((message: string) => {
+    onError?.(message);
+  });
   const [state, setState] = useState<FrameState>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- builds the page from fetched libraries and holds its blob URL for the frame until unmount
   useEffect(() => {
     let cancelled = false;
     let url: string | null = null;
-    buildArtifactDocument({ kind, code, language, dark }).then(
+    buildArtifactDocument({ kind, code, language, dark, frameToken }).then(
       (html) => {
         if (cancelled) return;
         url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
         setState({ url });
       },
       (cause: unknown) => {
-        if (!cancelled) setState({ error: cause instanceof Error ? cause.message : String(cause) });
+        if (cancelled) return;
+        const message = cause instanceof Error ? cause.message : String(cause);
+        setState({ error: message });
+        reportError(message);
       },
     );
     return () => {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [kind, code, language, dark]);
+  }, [kind, code, language, dark, frameToken]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for JS error reports posted from this sandboxed preview iframe
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      const frameWindow = iframeRef.current?.contentWindow;
+      if (!frameWindow || event.source !== frameWindow) return;
+      const reported = parseArtifactPreviewErrorMessage(event.data, frameToken);
+      if (reported) reportError(reported);
+    };
+    window.addEventListener("message", handleMessage);
+    return () => window.removeEventListener("message", handleMessage);
+  }, [frameToken]);
 
   if (state === null) {
     return (
@@ -107,6 +133,7 @@ function ArtifactFrame(props: {
   }
   return (
     <iframe
+      ref={iframeRef}
       data-artifact-frame
       title={props.title}
       src={state.url}
@@ -121,6 +148,8 @@ export function ArtifactPanel({ threadRef }: { readonly threadRef: ScopedThreadR
   const threadKey = scopedThreadKey(threadRef);
   const selected = useArtifactStore((state) => state.selected[threadKey] ?? null);
   const select = useArtifactStore((state) => state.select);
+  const previewErrors = useArtifactStore((state) => state.errors);
+  const setPreviewError = useArtifactStore((state) => state.setError);
   const items = useTimelineVisibleTurnItems(threadRef);
   const working = useQuietThreadProjection(threadRef)?.projection.thread.workingArtifact;
   const { canOperate, saving, save } = useWorkingArtifact(threadRef);
@@ -218,6 +247,9 @@ export function ArtifactPanel({ threadRef }: { readonly threadRef: ScopedThreadR
   }
 
   const { artifacts, artifact, version } = withDraft(scanned, draft);
+  const versionErrorKey = artifactVersionErrorKey(threadKey, draft);
+  const versionError = previewErrors[versionErrorKey] ?? null;
+  const versionErrorSummary = versionError?.split("\n", 1)[0] ?? null;
   const source = workingArtifactRef(draft);
   const bound = source && (resolved || resolveWorkingArtifact(messages, source)) ? source : null;
   const pinned =
@@ -258,6 +290,15 @@ export function ArtifactPanel({ threadRef }: { readonly threadRef: ScopedThreadR
             <ArtifactKindLabel kind={artifact.kind} />
           </div>
         </div>
+        {versionErrorSummary ? (
+          <SharedTooltipTrigger
+            label={versionErrorSummary}
+            render={<Badge variant="error" size="sm" data-artifact-error-badge />}
+          >
+            <TriangleAlertIcon />
+            <T context="badge when an artifact preview throws a JavaScript error">Error</T>
+          </SharedTooltipTrigger>
+        ) : null}
         {versionCount > 1 ? (
           <div
             data-artifact-versions
@@ -360,6 +401,7 @@ export function ArtifactPanel({ threadRef }: { readonly threadRef: ScopedThreadR
                   size="icon-sm"
                   aria-label={gt`Run again`}
                   onClick={() => {
+                    setPreviewError(versionErrorKey, null);
                     setView("preview");
                     setRunCount((count) => count + 1);
                   }}
@@ -447,6 +489,7 @@ export function ArtifactPanel({ threadRef }: { readonly threadRef: ScopedThreadR
             language={draft.language}
             title={artifact.title}
             dark={resolvedTheme === "dark"}
+            onError={(message) => setPreviewError(versionErrorKey, message)}
           />
         ) : (
           <ArtifactText
