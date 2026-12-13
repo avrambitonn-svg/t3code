@@ -34,6 +34,8 @@ export function RoundTableOrderStrip({
   const roles = useRoomStore((state) => state.rolesEnabled);
   const [undo, setUndo] = useState<ReadonlyArray<ModelSelection> | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dropAt, setDropAt] = useState<number | null>(null);
   // Focus lands on a seat as it commits; a later frame would lose to the popup's own focus repair.
   const focusRequest = useRef<number | null>(null);
   const focusSeat = (index: number) => {
@@ -195,6 +197,26 @@ export function RoundTableOrderStrip({
               key={`${seat.selection.instanceId}:${seat.selection.model}`}
               aria-label={[`${index + 1}. ${label}`, seat.effort].filter(Boolean).join(", ")}
               aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete Enter"
+              draggable
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = "move";
+                setDragFrom(index);
+              }}
+              onDragOver={(event) => {
+                if (dragFrom === null) return;
+                event.preventDefault();
+                if (dropAt !== index) setDropAt(index);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                if (dragFrom !== null) move(dragFrom, index);
+                setDragFrom(null);
+                setDropAt(null);
+              }}
+              onDragEnd={() => {
+                setDragFrom(null);
+                setDropAt(null);
+              }}
               onKeyDown={(event) => {
                 if (event.target !== event.currentTarget) return;
                 const list = event.currentTarget.parentElement;
@@ -224,7 +246,14 @@ export function RoundTableOrderStrip({
                 }
               }}
               className={cn(
-                "group/seat flex min-w-0 items-start gap-1.5 rounded-md border border-border bg-background py-1 ps-1.5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                "group/seat flex min-w-0 cursor-grab items-start gap-1.5 rounded-md border border-border bg-background py-1 ps-1.5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                dragFrom === index && "opacity-50",
+                dropAt === index &&
+                  dragFrom !== null &&
+                  dragFrom !== index &&
+                  (dragFrom < index
+                    ? "border-b-2 border-b-primary"
+                    : "border-t-2 border-t-primary"),
               )}
             >
               <span
