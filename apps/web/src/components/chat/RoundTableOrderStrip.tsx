@@ -1,31 +1,77 @@
 import type { ModelSelection } from "@t3tools/contracts";
+import { createModelSelection } from "@t3tools/shared/model";
 import { useGT } from "gt-react";
 import { ChevronUpIcon, ChevronDownIcon, XIcon } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
 
 import type { ProviderInstanceEntry } from "../../providerInstances";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Button } from "../ui/button";
-import { roundTableSpeakerLabel } from "./chatViewSend";
 import { useRoomStore } from "../../roomStore";
+import { cn } from "~/lib/utils";
+import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
+import { resolveSeatTraitsInput } from "./composerProviderState";
+import { DockedPickerContext } from "./ProviderModelPicker";
 import { roomRoleForSeat, speakerColor } from "./roomProtocol";
 
 /**
  * The speaking order of a round table: the first model answers the message, then each next one
- * answers in turn and sees the message and every answer before its own.
+ * answers in turn and sees the message and every answer before its own. A seat opens its own
+ * model options, so two seats can think at different levels.
  */
 export function RoundTableOrderStrip({
   selections,
   providerInstanceEntries,
   onChange,
+  soloOptions,
 }: {
   readonly selections: ReadonlyArray<ModelSelection>;
   readonly providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   readonly onChange: (next: ReadonlyArray<ModelSelection>) => void;
+  /** A lone seat is the composer's own model, so its options are the composer's column. */
+  readonly soloOptions?: ReactNode;
 }) {
   const gt = useGT();
   const roles = useRoomStore((state) => state.rolesEnabled);
+  const [editing, setEditing] = useState<number | null>(null);
+  // Focus lands on a seat as it commits; a later frame would lose to the popup's own focus repair.
+  const focusRequest = useRef<number | null>(null);
+  const focusSeat = (index: number) => {
+    focusRequest.current = index;
+  };
+  const seats = selections.map((selection) => {
+    const entry = providerInstanceEntries.find(
+      (candidate) => candidate.instanceId === selection.instanceId,
+    );
+    const model = entry?.models.find((candidate) => candidate.slug === selection.model);
+    const traits = entry
+      ? resolveSeatTraitsInput({
+          provider: entry.driverKind,
+          instanceId: selection.instanceId,
+          model: selection.model,
+          models: entry.models,
+          modelOptions: selection.options,
+          onModelOptionsChange: (options) =>
+            onChange(
+              selections.map((seat) =>
+                seat === selection
+                  ? createModelSelection(seat.instanceId, seat.model, options)
+                  : seat,
+              ),
+            ),
+        })
+      : null;
+    return {
+      selection,
+      agent: entry?.displayName ?? selection.instanceId,
+      model: model?.name ?? selection.model,
+      effort: describeComposerEffort(traits, "label", "xs").detail,
+      color: speakerColor(entry?.driverKind ?? selection.instanceId, entry?.accentColor),
+      traits,
+    };
+  });
+
   const move = (from: number, to: number) => {
-    if (to < 0 || to >= selections.length) return;
+    if (to < 0 || to >= selections.length || from === to) return;
     const next = [...selections];
     const [item] = next.splice(from, 1);
     if (item === undefined) return;
@@ -34,41 +80,108 @@ export function RoundTableOrderStrip({
   };
   const remove = (index: number) => {
     if (selections.length < 2) return;
-    const next = selections.filter((_, candidate) => candidate !== index);
-    onChange(next);
+    onChange(selections.filter((_, candidate) => candidate !== index));
   };
+
+  const open = editing === null ? undefined : seats[editing];
+  if (editing !== null && !open) setEditing(null);
+  if (open) {
+    const close = () => {
+      focusSeat(editing ?? 0);
+      setEditing(null);
+    };
+    return (
+      <div
+        ref={(node) => {
+          const level =
+            node?.querySelector<HTMLElement>('[data-effort-level][aria-checked="true"]') ??
+            node?.querySelector<HTMLElement>("[data-effort-level], [data-effort-row]");
+          if (node && !node.contains(document.activeElement)) (level ?? node).focus();
+        }}
+        tabIndex={-1}
+        data-room-seat-settings
+        className="-mx-1.5 flex min-h-0 flex-1 flex-col"
+      >
+        <button
+          type="button"
+          data-room-seat-back
+          className="mx-1.5 flex items-center gap-1.5 rounded-md px-1 py-1 text-start text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+          onClick={close}
+        >
+          <span aria-hidden="true" className="rtl:-scale-x-100">
+            ←
+          </span>
+          <span
+            aria-hidden="true"
+            className="size-2 shrink-0 rounded-full"
+            style={{ background: open.color }}
+          />
+          <span className="min-w-0 break-words">
+            <bdi>{editing === null ? "" : `${editing + 1}. `}</bdi>
+            <bdi>{open.agent}</bdi>
+          </span>
+        </button>
+        {selections.length === 1 && soloOptions ? (
+          soloOptions
+        ) : (
+          <DockedPickerContext value={{ modelLabel: open.model }}>
+            <ComposerEffortColumn traits={open.traits} />
+          </DockedPickerContext>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div data-round-table-order className="flex min-w-0 flex-col gap-1 text-xs">
-      {selections.map((selection, index) => {
-        const role =
-          roles && selections.length > 1 ? roomRoleForSeat(index, selections.length) : null;
-        const label = roundTableSpeakerLabel(selection, providerInstanceEntries);
-        const entry = providerInstanceEntries.find(
-          (candidate) => candidate.instanceId === selection.instanceId,
-        );
-        return (
-          <span
-            data-room-seat
-            tabIndex={-1}
-            key={`${selection.instanceId}:${selection.model}`}
-            className="flex min-w-0 items-center rounded-md border border-border bg-background ps-1.5 text-foreground"
-          >
-            <span
-              aria-hidden="true"
-              className="size-2 shrink-0 rounded-full"
-              style={{
-                background: speakerColor(
-                  entry?.driverKind ?? selection.instanceId,
-                  entry?.accentColor,
-                ),
+      <ol className="flex min-w-0 flex-col gap-1" aria-label={gt`Speaking order`}>
+        {seats.map((seat, index) => {
+          const role =
+            roles && selections.length > 1 ? roomRoleForSeat(index, selections.length) : null;
+          const label = `${seat.model} (${seat.agent})`;
+          return (
+            <li
+              ref={(node) => {
+                if (node && focusRequest.current === index) {
+                  focusRequest.current = null;
+                  node.focus();
+                }
               }}
-            />
-            <span className="ps-1 tabular-nums text-muted-foreground">{index + 1}.</span>
-            <Tooltip>
-              <TooltipTrigger render={<span className="min-w-0 flex-1 ps-1" />}>
-                <span className="block truncate">{label}</span>
+              data-room-seat
+              tabIndex={-1}
+              key={`${seat.selection.instanceId}:${seat.selection.model}`}
+              aria-label={[`${index + 1}. ${label}`, seat.effort].filter(Boolean).join(", ")}
+              className={cn(
+                "group/seat flex min-w-0 items-start gap-1.5 rounded-md border border-border bg-background py-1 ps-1.5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className="mt-1 size-2 shrink-0 rounded-full"
+                style={{ background: seat.color }}
+              />
+              <span className="tabular-nums text-muted-foreground">{index + 1}.</span>
+              <button
+                type="button"
+                data-room-seat-open
+                aria-label={gt`Options for ${{ label }}`}
+                className="min-w-0 flex-1 cursor-pointer text-start"
+                onClick={() => setEditing(index)}
+              >
+                <span className="block font-medium break-words">
+                  <bdi>{seat.agent}</bdi>
+                </span>
+                <span className="block break-words text-muted-foreground">
+                  <bdi>{seat.model}</bdi>
+                  {seat.effort ? (
+                    <>
+                      {" · "}
+                      <bdi>{seat.effort}</bdi>
+                    </>
+                  ) : null}
+                </span>
                 {role && (
-                  <span className="block truncate text-2xs text-muted-foreground">
+                  <span className="block text-2xs text-muted-foreground">
                     {role === "proposer"
                       ? gt({ context: "role of an AI agent in a debate" })`Proposer`
                       : role === "critic"
@@ -76,54 +189,52 @@ export function RoundTableOrderStrip({
                         : gt({ context: "role of an AI agent in a debate" })`Judge`}
                   </span>
                 )}
-              </TooltipTrigger>
-              <TooltipPopup>{label}</TooltipPopup>
-            </Tooltip>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              disabled={index === 0}
-              aria-label={gt`Move ${{ label }} earlier`}
-              onClick={(event) => {
-                event.currentTarget.closest<HTMLElement>("[data-room-seat]")?.focus();
-                move(index, index - 1);
-              }}
-            >
-              <ChevronUpIcon />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              disabled={index === selections.length - 1}
-              aria-label={gt`Move ${{ label }} later`}
-              onClick={(event) => {
-                event.currentTarget.closest<HTMLElement>("[data-room-seat]")?.focus();
-                move(index, index + 1);
-              }}
-            >
-              <ChevronDownIcon />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={gt`Remove ${{ label }} from the round table`}
-              disabled={selections.length === 1}
-              onClick={(event) => {
-                const seats = event.currentTarget
-                  .closest("[data-round-table-order]")
-                  ?.querySelectorAll<HTMLElement>("[data-room-seat]");
-                (seats?.[index + 1] ?? seats?.[index - 1])?.focus();
-                remove(index);
-              }}
-            >
-              <XIcon />
-            </Button>
-          </span>
-        );
-      })}
+              </button>
+              <span className="flex shrink-0">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  disabled={index === 0}
+                  aria-label={gt`Move ${{ label }} earlier`}
+                  onClick={() => {
+                    focusSeat(index - 1);
+                    move(index, index - 1);
+                  }}
+                >
+                  <ChevronUpIcon />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  disabled={index === selections.length - 1}
+                  aria-label={gt`Move ${{ label }} later`}
+                  onClick={() => {
+                    focusSeat(index + 1);
+                    move(index, index + 1);
+                  }}
+                >
+                  <ChevronDownIcon />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={gt`Remove ${{ label }} from the round table`}
+                  disabled={selections.length === 1}
+                  onClick={() => {
+                    focusSeat(Math.min(index, selections.length - 2));
+                    remove(index);
+                  }}
+                >
+                  <XIcon />
+                </Button>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }

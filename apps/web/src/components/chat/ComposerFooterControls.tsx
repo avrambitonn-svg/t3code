@@ -362,6 +362,7 @@ export function ComposerModelPicker({
             selections={roster}
             providerInstanceEntries={instanceEntries}
             onChange={applyRoster}
+            soloOptions={effortColumn}
           />
         ) : (
           effortColumn
