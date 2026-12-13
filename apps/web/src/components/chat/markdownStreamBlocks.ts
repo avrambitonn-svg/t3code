@@ -52,13 +52,14 @@ function stripCodeSpans(line: string): string {
  */
 export function splitMarkdownBlocks(text: string): string[] | null {
   // remark-parse strips a leading BOM before recognizing the first heading.
-  if (
-    text.startsWith("\ufeff") ||
-    text.includes("\r") ||
-    DOCUMENT_WIDE_SYNTAX.test(text) ||
-    REFERENCE_DEFINITION_PATTERN.test(text)
-  )
-    return null;
+  if (text.startsWith("\ufeff") || text.includes("\r")) return null;
+  // HTML and reference definitions inside a code sample are literal. Check
+  // multiline syntax only in the prose between fences.
+  let proseStart = 0;
+  const needsDocument = (end: number) => {
+    const prose = text.slice(proseStart, end);
+    return DOCUMENT_WIDE_SYNTAX.test(prose) || REFERENCE_DEFINITION_PATTERN.test(prose);
+  };
   const blocks: string[] = [];
   let blockStart = 0;
   let lineStart = 0;
@@ -96,6 +97,8 @@ export function splitMarkdownBlocks(text: string): string[] | null {
     if (fence !== null) {
       // A line left of an indented fence may end the list item holding it, which isn't tracked.
       if (/\S/.test(line.slice(0, fenceIndent))) {
+        proseStart = lineStart;
+        fence = null;
         const rest = text.slice(lineStart).split("\n");
         for (const restLine of rest) {
           if (headingNeedsWholeDocument(restLine)) return null;
@@ -109,6 +112,7 @@ export function splitMarkdownBlocks(text: string): string[] | null {
         BLANK_LINE_PATTERN.test(line.slice(line.indexOf(opener) + opener.length))
       ) {
         fence = null;
+        proseStart = lineStart + line.length + 1;
       }
     } else if (insightIndent !== null && INSIGHT_CLOSE_PATTERN.exec(line)?.[1] === insightIndent) {
       insightIndent = null;
@@ -139,7 +143,10 @@ export function splitMarkdownBlocks(text: string): string[] | null {
       // The renderer skips an opener that isn't a quote's first line and may open this one instead.
       else if (insightOpener !== undefined && insightOpener !== insightIndent) return null;
       fence = opener ?? null;
-      if (opener) fenceIndent = line.indexOf(opener);
+      if (opener) {
+        if (needsDocument(lineStart)) return null;
+        fenceIndent = line.indexOf(opener);
+      }
     }
     if (!afterContentLine) {
       if (
@@ -152,6 +159,7 @@ export function splitMarkdownBlocks(text: string): string[] | null {
     }
     lineStart += line.length + 1;
   }
+  if (fence === null && needsDocument(text.length)) return null;
   blocks.push(text.slice(blockStart));
   return blocks;
 }

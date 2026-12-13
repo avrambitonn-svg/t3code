@@ -22,6 +22,7 @@ interface AssistantTextScan {
   readonly lineStart: number;
   readonly openFence: {
     readonly marker: string;
+    readonly quoteDepth: number;
     readonly indent: number;
     // A fence opened on a list item line ends with the item, at a line indented less than this.
     readonly minIndent: number;
@@ -85,6 +86,20 @@ function extendsPrefix(text: string, prefix: string): boolean {
   return text.length === prefix.length ? text === prefix : text.slice(0, prefix.length) === prefix;
 }
 
+// Consume only the enclosing quote markers. Extra ">" characters inside
+// a code block are source text, even when they precede a fence marker.
+function quoteContent(line: string, maxDepth = Infinity) {
+  let depth = 0;
+  let offset = 0;
+  while (depth < maxDepth) {
+    const marker = /^ {0,3}>[ \t]?/.exec(line.slice(offset));
+    if (!marker) break;
+    offset += marker[0].length;
+    depth++;
+  }
+  return { depth, content: line.slice(offset) };
+}
+
 /** Scans the terminated lines of `text`, resuming after `previous` when `text` extends it. */
 function advanceScan(previous: AssistantTextScan, text: string): AssistantTextScan {
   if (text === previous.text) return previous;
@@ -100,7 +115,13 @@ function advanceScan(previous: AssistantTextScan, text: string): AssistantTextSc
   for (;;) {
     let newline = nextLf === -1 ? nextCr : nextCr === -1 || nextLf < nextCr ? nextLf : nextCr;
     if (newline === -1) break;
-    const line = trimLineEnd(text, lineStart, newline);
+    const source = trimLineEnd(text, lineStart, newline);
+    const quote = quoteContent(source, openFence?.quoteDepth);
+    if (openFence && quote.depth < openFence.quoteDepth) openFence = null;
+    const line =
+      quote.depth && (openFence || MARKDOWN_FENCE_PATTERN.test(quote.content))
+        ? quote.content
+        : source;
     if (text.charCodeAt(newline) === 13 && text.charCodeAt(newline + 1) === 10) newline++;
     if (
       openFence !== null &&
@@ -125,7 +146,7 @@ function advanceScan(previous: AssistantTextScan, text: string): AssistantTextSc
       const indent = leadingIndent(prefix);
       const marker = fenceMatch[2]!;
       if (openFence === null) {
-        openFence = { marker, indent, minIndent: 0 };
+        openFence = { marker, indent, minIndent: 0, quoteDepth: quote.depth };
         titleAwaitingContent = false;
       } else if (
         marker[0] === openFence.marker[0] &&
@@ -140,6 +161,7 @@ function advanceScan(previous: AssistantTextScan, text: string): AssistantTextSc
     } else if (listFenceMatch) {
       openFence = {
         marker: listFenceMatch.marker,
+        quoteDepth: 0,
         indent: listFenceMatch.indent,
         minIndent: listFenceMatch.indent,
       };
@@ -164,6 +186,13 @@ function advanceScan(previous: AssistantTextScan, text: string): AssistantTextSc
 
 // The partial line may still change, so its list item start is checked here, not kept in the scan.
 function readyBoundary(scan: AssistantTextScan): number {
+  if (scan.openFence && (scan.openFence.indent <= 3 || scan.openFence.minIndent > 0)) {
+    // Don't preview an artifact on a possible closing marker until the line ends.
+    const last = quoteContent(scan.text.slice(scan.lineStart), scan.openFence.quoteDepth).content;
+    const possibleCloser =
+      scan.openFence.marker[0] === "`" ? /^[ \t]*`+[ \t]*$/ : /^[ \t]*~+[ \t]*$/;
+    return possibleCloser.test(last) ? scan.lineStart : scan.text.length;
+  }
   if (scan.openFence === null && scan.lineStart > 0 && !scan.titleAwaitingContent) {
     PARTIAL_LIST_ITEM_START_PATTERN.lastIndex = scan.lineStart;
     if (PARTIAL_LIST_ITEM_START_PATTERN.test(scan.text)) return scan.lineStart;
@@ -269,7 +298,7 @@ export function makeAssistantStreamingFilter(
     const scan = advanceScan(previous?.scan ?? EMPTY_SCAN, message.text);
     // Continuous code deltas keep postponing the idle flush. Publish the open
     // block at the same throttled cadence, including long single-line snippets.
-    const boundary = scan.openFence === null ? readyBoundary(scan) : message.text.length;
+    const boundary = readyBoundary(scan);
     const ready = boundary === -1 ? "" : message.text.slice(0, boundary);
     // An idle delivery may already show more than the next boundary; never shrink it. A
     // provider rewrite or truncation is not a prefix and replaces it.
@@ -313,13 +342,17 @@ export function makeAssistantStreamingFilter(
           if (nextDueAt === null || current.dueAt < nextDueAt) nextDueAt = current.dueAt;
           continue;
         }
-        due.push(event);
+        const text = streamedMessage(event)?.text ?? current.text;
+        const scan = advanceScan(current.scan, text);
+        const ready = scan.openFence ? readyBoundary(scan) : -1;
+        const shown = ready === scan.lineStart ? text.slice(0, ready) : text;
+        if (shown !== current.text) due.push(shown === text ? event : withText(event, shown));
         tracks.set(key, {
-          text: streamedMessage(event)?.text ?? current.text,
+          text: shown,
           at: now,
           held: null,
           dueAt: now,
-          scan: current.scan,
+          scan,
         });
       }
       return due;

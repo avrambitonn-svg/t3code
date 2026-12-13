@@ -64,6 +64,13 @@ describe("splitMarkdownBlocks", () => {
     ]);
   });
 
+  it("keeps paragraphs stable as fenced HTML streams, but detects references after it", () => {
+    const intro = "One\n\nTwo\n\n";
+    const html = "```html\n<!DOCTYPE html>\n<div>[^x]</div>\n[label]: url";
+    expect(splitMarkdownBlocks(intro + html)).toEqual(["One\n\n", "Two\n\n", html]);
+    expect(splitMarkdownBlocks(intro + html + "\n```\n\n[label]: url")).toBeNull();
+  });
+
   it("splits only between closed blocks", () => {
     expect(splitMarkdownBlocks("a\n\n```\nb\n\nc\n```\n\n- d\n\n- e\n\nf")).toEqual([
       "a\n\n",

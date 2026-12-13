@@ -61,6 +61,27 @@ const paragraphCases: ReadonlyArray<{
     ],
   },
   {
+    name: "quoted code and an idle partial closer",
+    steps: [
+      { at: 0, text: "> ~~~html\n> <div>", shows: "> ~~~html\n> <div>" },
+      { at: 100, text: "> ~~~html\n> <div>\n> ~~", shows: null },
+      { idle: 900, shows: ["> ~~~html\n> <div>\n"] },
+      {
+        at: 1400,
+        text: "> ~~~html\n> <div>\n> ~~~\n\nAfter",
+        shows: "> ~~~html\n> <div>\n> ~~~\n\n",
+      },
+    ],
+  },
+  {
+    name: "a possible closing marker is not a finished preview",
+    steps: [
+      { at: 0, text: "```html\n<p>hi</p>\n``", shows: "```html\n<p>hi</p>\n" },
+      { at: 400, text: "```html\n<p>hi</p>\n```", shows: null },
+      { at: 800, text: "```html\n<p>hi</p>\n```\n", shows: "```html\n<p>hi</p>\n```\n" },
+    ],
+  },
+  {
     name: "a list's partial last item",
     steps: [
       { at: 0, text: "Steps:\n\n- one\n- tw", shows: "Steps:\n\n- one\n" },
