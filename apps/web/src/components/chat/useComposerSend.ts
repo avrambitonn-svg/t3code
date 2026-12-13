@@ -66,7 +66,7 @@ import {
 } from "../../composer-logic";
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
 import { queueRoomTurns, stopRoomDebate } from "../../roomDebate";
-import { useRoomStore } from "../../roomStore";
+import { useRoomStore, type RoomSpeaker } from "../../roomStore";
 import { roomRoleForSeat, roomTurnText } from "./roomProtocol";
 import { recordPromptSent } from "../GitHubStarPrompt";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -111,7 +111,8 @@ import {
 } from "../../lib/composerContextRecords";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { threadEnvironment } from "../../state/threads";
+import { answeredSeats, planRound } from "../../roomPlan";
+import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
 import { runMobileComposerTransition } from "./draftHeroTransition";
 import { useClientSettingsHydrated } from "../../hooks/useSettings";
@@ -796,11 +797,30 @@ export function useComposerSend(input: ComposerSendInput) {
     );
     // Several models always answer in this thread as a round table, one after another in the
     // order the user set; each sees the message and every answer before its own.
-    const roundTableSelections =
+    const roster =
       requestedModelSelections !== null && requestedModelSelections.length > 1
         ? requestedModelSelections
         : null;
-    const multipleModelSelections = roundTableSelections === null ? requestedModelSelections : null;
+    const multipleModelSelections = roster === null ? requestedModelSelections : null;
+    const roomState = useRoomStore.getState();
+    const plan = roomState.plans[routeThreadKey];
+    const answered = answeredSeats(
+      roster
+        ? appAtomRegistry.get(
+            environmentThreadDetails.quietThreadAtom(
+              scopeThreadRef(activeThread.environmentId, activeThread.id),
+            ),
+          )?.projection
+        : undefined,
+    );
+    const roundTableSelections = roster ? planRound(roster, plan, answered).first : null;
+    if (roundTableSelections?.length === 0 && !queuedRunEdit.isEditing) {
+      setThreadError(
+        activeThread.id,
+        m(msg("Everyone has answered. Choose a full round in the model picker.")),
+      );
+      return;
+    }
     const multipleModelBlock =
       multipleModelSelections === null
         ? null
@@ -847,7 +867,7 @@ export function useComposerSend(input: ComposerSendInput) {
       selectedModelSelection: ctxComposerModelSelection,
     } = sendCtx;
     // A round table opens with its first speaker; the rest queue behind it.
-    const ctxSelectedModelSelection = roundTableSelections?.[0] ?? ctxComposerModelSelection;
+
     const { images: composerImages, previewAnnotations: composerPreviewAnnotations } =
       mergeDirectPreviewAnnotation({
         images: sendContextImages,
@@ -1184,26 +1204,19 @@ export function useComposerSend(input: ComposerSendInput) {
     );
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
-    const outgoingMessageText = formatOutgoingPrompt({
-      provider: ctxSelectedProvider,
-      model: ctxSelectedModel,
-      models: ctxSelectedProviderModels,
-      effort: ctxSelectedPromptEffort,
-      text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-    });
-    if (
-      isCurrentRouteThread() &&
-      composerRef.current?.validateProviderInput(outgoingMessageText) === false
-    ) {
-      return;
-    }
-
     const readLiveAttachmentCapabilities = () =>
       liveAttachmentCapabilities(environmentId, composerFilesSnapshot);
 
     const multipleTargets: MultipleModelTarget[] = [];
     for (const resolved of resolveMultipleModelTargets({
-      selections: multipleModelSelections ?? roundTableSelections ?? [],
+      selections:
+        multipleModelSelections ??
+        roster?.filter(
+          (seat) =>
+            roundTableSelections?.includes(seat) ||
+            (roomState.debateEnabled && plan?.pauses?.[seat.instanceId] !== "all"),
+        ) ??
+        [],
       providerInstanceEntries,
       messageText: messageTextForSend,
     })) {
@@ -1218,22 +1231,43 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       multipleTargets.push(resolved);
     }
-    const roomRolesEnabled = useRoomStore.getState().rolesEnabled;
-    const roundTableFollowers =
-      roundTableSelections === null
-        ? []
-        : multipleTargets.slice(1).map((target, index) => {
-            const role = roomRolesEnabled
-              ? roomRoleForSeat(index + 1, multipleTargets.length)
-              : undefined;
-            const label = roundTableSpeakerLabel(target.selection, providerInstanceEntries);
-            return {
-              selection: target.selection,
-              label,
-              role,
-              text: roomTurnText(label, 1, role ?? null),
-            };
-          });
+    const openingTargets = multipleTargets.filter((target) =>
+      roundTableSelections?.some((seat) => seat.instanceId === target.selection.instanceId),
+    );
+    const ctxSelectedModelSelection = openingTargets[0]?.selection ?? ctxComposerModelSelection;
+    const outgoingMessageText =
+      openingTargets[0]?.text ??
+      formatOutgoingPrompt({
+        provider: ctxSelectedProvider,
+        model: ctxSelectedModel,
+        models: ctxSelectedProviderModels,
+        effort: ctxSelectedPromptEffort,
+        text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+      });
+    if (
+      isCurrentRouteThread() &&
+      composerRef.current?.validateProviderInput(outgoingMessageText) === false
+    ) {
+      return;
+    }
+
+    const speakers: RoomSpeaker[] = multipleTargets.map((target, index) => {
+      const selection = target.selection;
+      const skip = plan?.pauses?.[selection.instanceId];
+      return {
+        selection,
+        label: roundTableSpeakerLabel(selection, providerInstanceEntries),
+        role: roomState.rolesEnabled ? roomRoleForSeat(index, multipleTargets.length) : undefined,
+        skip:
+          skip === "all"
+            ? skip
+            : Math.min(skip ?? 0, roomState.debateEnabled ? (roomState.roundLimit ?? Infinity) : 1),
+      };
+    });
+    const roundTableFollowers = openingTargets.slice(1).map(({ selection }) => {
+      const speaker = speakers.find((s) => s.selection === selection)!;
+      return { selection, text: roomTurnText(speaker.label, 1, speaker.role ?? null) };
+    });
 
     const draftBeforePreparation = useComposerDraftStore
       .getState()
@@ -1576,7 +1610,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const title = deriveComposerSendTitle(sendSnapshot);
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
-      ctxSelectedModel || activeProjectDefaultModelSelection?.model || DEFAULT_MODEL,
+      ctxSelectedModelSelection.model || activeProjectDefaultModelSelection?.model || DEFAULT_MODEL,
       ctxSelectedModelSelection.options,
     );
 
@@ -1730,6 +1764,8 @@ export function useComposerSend(input: ComposerSendInput) {
           : queueRoomTurns(scopedThreadKey(roomThreadRef), async (queue) => {
               // Queued in order, so each speaker answers after the one before and sees its reply.
               if ((await startPromise)._tag === "Failure") return;
+              if (plan && useRoomStore.getState().plans[routeThreadKey] === plan)
+                roomState.setPlan(routeThreadKey, undefined);
               for (const follower of roundTableFollowers) {
                 if (queue.stopped) return;
                 const followerResult = await startThreadTurn({
@@ -1756,26 +1792,14 @@ export function useComposerSend(input: ComposerSendInput) {
                   return;
                 }
               }
-              const firstSpeaker = multipleTargets[0];
+              const firstSpeaker = openingTargets[0];
               if (!queue.stopped && firstSpeaker) {
                 useRoomStore.getState().startDebate(scopedThreadKey(roomThreadRef), {
                   environmentId,
                   threadId: threadIdForSend,
-                  speakers: [
-                    {
-                      selection: firstSpeaker.selection,
-                      label: roundTableSpeakerLabel(
-                        firstSpeaker.selection,
-                        providerInstanceEntries,
-                      ),
-                      role: roomRolesEnabled ? ("proposer" as const) : undefined,
-                    },
-                    ...roundTableFollowers.map(({ selection, label, role }) => ({
-                      selection,
-                      label,
-                      role,
-                    })),
-                  ],
+                  speakers,
+                  priorRuns: 0,
+                  currentSize: openingTargets.length,
                   runtimeMode,
                   interactionMode: DEFAULT_INTERACTION_MODE,
                   round: 1,

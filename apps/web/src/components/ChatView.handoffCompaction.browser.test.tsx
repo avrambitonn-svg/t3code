@@ -1,3 +1,4 @@
+import "~/index.css";
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
   ThreadId,
@@ -93,6 +94,7 @@ function coldClaudeThread(threadId = "thread-claude") {
 }
 
 it("sends a Codex follow-up on a cold Claude thread without compacting first", async () => {
+  await page.viewport(1440, 940);
   const thread = coldClaudeThread();
   using _environment = installFakeEnvironment([thread], {
     acceptCommands: true,
@@ -139,13 +141,30 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   expect(messages()).toEqual([sent]);
 });
 
-it.each(["survivor", "reorder"] as const)(
+it.each(["survivor", "reorder", "pause", "from"] as const)(
   "dispatches the selected discussion roster after %s",
   async (scenario) => {
+    await page.viewport(1440, 940);
     const thread = coldClaudeThread("thread-room-" + scenario);
     using _environment = installFakeEnvironment([thread], {
       acceptCommands: true,
-      providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
+      providers: [CLAUDE_PROVIDER, CODEX_PROVIDER].map((provider) => ({
+        ...provider,
+        models: provider.models.map((model) => ({
+          ...model,
+          capabilities: {
+            optionDescriptors: [
+              {
+                type: "select",
+                id: "reasoningEffort",
+                label: "Effort",
+                currentValue: "medium",
+                options: ["low", "medium", "high"].map((id) => ({ id, label: id })),
+              },
+            ],
+          },
+        })),
+      })),
     });
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
@@ -161,34 +180,34 @@ it.each(["survivor", "reorder"] as const)(
     });
     await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
 
-    const claude = page.getByRole("button", { name: "Claude Opus 4.6", exact: true });
+    const claude = page.getByRole("button", { name: /^Claude Opus 4.6/ });
     await claude.click();
     const discussion = page.getByRole("button", { name: "Discussion", exact: true });
     await discussion.click();
-    const search = page.getByPlaceholder("Search models...");
-    await userEvent.type(search, "GPT-5.4");
-    const gpt = page.getByRole("option", { name: "GPT-5.4", exact: false });
-    await userEvent.keyboard("{ArrowRight}");
-    await expect
-      .element(page.getByRole("button", { name: "Participants", exact: true }))
-      .toHaveFocus();
-    expect(document.querySelector("[data-room-count]")?.textContent).toBe("1");
-    await userEvent.keyboard("{ArrowLeft}");
-    await expect.element(search).toHaveFocus();
-    await gpt.click();
     const count = () => document.querySelector("[data-room-count]")?.textContent;
+    const codex = page.getByRole("switch", { name: "Codex" });
+    await codex.click();
     await vi.waitFor(() => expect(count()).toBe("2"));
-    await gpt.click();
+    await codex.click();
     await vi.waitFor(() => expect(count()).toBe("1"));
     await expect.element(discussion).toHaveAttribute("aria-pressed", "true");
     await userEvent.keyboard("{Escape}");
     await claude.click();
     await expect.element(discussion).toHaveAttribute("aria-pressed", "true");
-    await userEvent.clear(search);
-    await userEvent.type(search, "GPT-5.4");
-    await userEvent.keyboard("{Enter}");
+    if (scenario === "reorder") {
+      await page.getByRole("button", { name: "Models", exact: true }).click();
+      const search = page.getByPlaceholder("Search models...");
+      await userEvent.type(search, "GPT-5.4");
+      await userEvent.keyboard("{ArrowRight}");
+      await expect
+        .element(page.getByRole("button", { name: "Participants", exact: true }))
+        .toHaveFocus();
+      await userEvent.keyboard("{ArrowLeft}");
+      await expect.element(search).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+      await page.getByRole("button", { name: "Room", exact: true }).click();
+    } else await codex.click();
     await vi.waitFor(() => expect(count()).toBe("2"));
-
     expect(document.querySelector("[data-room-control]")).toBeNull();
     expect(document.querySelector("[data-room-panel] [data-round-table-order]")).toBeTruthy();
     const participants = page.getByRole("button", { name: "Participants", exact: true });
@@ -198,28 +217,53 @@ it.each(["survivor", "reorder"] as const)(
     ).toContain("Discussion · 2");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await expect.element(page.getByText("Applies to all rooms")).toBeVisible();
+    if (scenario === "pause") {
+      useRoomStore.getState().setDebateEnabled(true);
+      useRoomStore.getState().setRoundLimit(null);
+    }
     await participants.click();
     if (scenario === "survivor") {
-      await page.getByRole("button", { name: /Remove Claude.*from the round table/ }).click();
+      await page.getByRole("switch", { name: /Claude/ }).click();
       await vi.waitFor(() => expect(count()).toBe("1"));
+    } else if (scenario === "pause") {
+      await page.getByRole("button", { name: "Claude", exact: true }).click();
+      await page.getByRole("button", { name: "Custom", exact: true }).click();
+      const duration = page.getByRole("textbox", { name: "Rounds to skip for Claude" });
+      await duration.fill("17");
+      await expect.element(page.getByText("Returns in round 18")).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(participants).toBeVisible();
+
+      await page.getByRole("button", { name: "2", exact: true }).click();
+      await expect.element(page.getByText("Returns in round 3")).toBeVisible();
+    } else if (scenario === "from") {
+      await page.getByRole("button", { name: "From here on" }).click();
     } else {
-      const move = page.getByRole("button", { name: /Move GPT-5.4.*earlier/ });
+      const move = page.getByRole("button", { name: /Drag to reorder GPT-5.4/ });
+      const levels = page.getByRole("combobox", { name: /Reasoning effort/ });
+      await levels.nth(0).selectOptions("low");
+      await levels.nth(1).selectOptions("high");
+      const other = page.getByRole("button", { name: /Drag to reorder Claude/ });
+      await userEvent.dragAndDrop(move, other);
+      await vi.waitFor(() =>
+        expect(document.querySelector("[data-room-seat]")?.textContent).toContain("Codex"),
+      );
       await move.click();
+      await userEvent.keyboard("{ArrowDown}");
+      await userEvent.keyboard("{ArrowUp}");
       expect(document.activeElement?.closest("[data-room-panel]")).toBeTruthy();
     }
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(document.querySelector("[data-round-table-order]")).toBeNull());
     if (scenario === "survivor")
-      await expect
-        .element(page.getByRole("button", { name: "GPT-5.4", exact: true }))
-        .toBeVisible();
+      await expect.element(page.getByRole("button", { name: /^GPT-5.4/ })).toBeVisible();
     const editor = page.getByTestId("composer-editor");
     await userEvent.click(editor);
     await userEvent.type(editor, "room check");
     await userEvent.keyboard("{Enter}");
     const sent = () => dispatchedCommands().filter((c) => c.type === "message.dispatch");
     const expected =
-      scenario === "survivor"
+      scenario !== "reorder"
         ? [CODEX_PROVIDER.instanceId]
         : [CODEX_PROVIDER.instanceId, CLAUDE_PROVIDER.instanceId];
     await vi.waitFor(
@@ -227,7 +271,22 @@ it.each(["survivor", "reorder"] as const)(
       { timeout: 5000 },
     );
     expect(sent()).toHaveLength(expected.length);
+    if (scenario === "pause") {
+      const key = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+      await vi.waitFor(() =>
+        expect(useRoomStore.getState().debates[key]?.speakers[0]?.skip).toBe(2),
+      );
+      expect(useRoomStore.getState().plans[key]).toBeUndefined();
+      useRoomStore.getState().setDebateEnabled(false);
+      useRoomStore.getState().setRoundLimit(10);
+      useRoomStore.getState().endDebate(key);
+    }
     if (scenario === "reorder") {
+      expect(
+        sent().map(
+          (c) => c.modelSelection?.options?.find((o) => o.id === "reasoningEffort")?.value,
+        ),
+      ).toEqual(["high", "low"]);
       expect(sent()[1]?.dispatchMode.type).toBe("queue_after_active");
       const key = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
       await vi.waitFor(() =>
@@ -275,12 +334,15 @@ it("keeps provider cards in sync with individual draft seats", async () => {
   const trigger = document.querySelector<HTMLButtonElement>("[data-chat-provider-model-picker]");
   if (!trigger) throw new Error("Missing model picker");
   await userEvent.click(trigger);
+  await page.getByRole("button", { name: "Models", exact: true }).click();
   const search = page.getByPlaceholder("Search models...");
   await userEvent.type(search, "GPT-5.5");
-  await page.getByRole("option", { name: /GPT-5.5/ }).click();
-  await vi.waitFor(() => expect(positions()).toContain("1, 3"));
-  await page.getByRole("button", { name: /Move GPT-5.5.*earlier/ }).click();
-  await vi.waitFor(() => expect(positions()).toContain("1, 2"));
+  await page
+    .getByRole("option", { name: /GPT-5.5/ })
+    .first()
+    .click();
+  await vi.waitFor(() => expect(positions()).toEqual(["1", "2"]));
+  expect(document.querySelectorAll("[data-room-seat]")).toHaveLength(2);
   await userEvent.keyboard("{Escape}");
   await codex.click();
   await vi.waitFor(() => expect(positions()).toEqual(["1"]));
@@ -521,5 +583,38 @@ it("cancels an acknowledged room turn before the subscription catches up", async
       { type: "queued-run.cancel", runId: thread.runs[2]!.id },
       { type: "thread.stop" },
     ]),
+  );
+});
+
+it("counts partial rounds and brings a paused speaker back in round three", async () => {
+  const thread = roomThread("room-return", ["running", "queued", "queued"]);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await renderRoom(thread);
+  await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+  using room = trackRoom(thread);
+  const store = useRoomStore.getState();
+  store.updateDebate(room.key, (current) => ({
+    ...current,
+    currentSize: 2,
+    priorRuns: 0,
+    speakers: current.speakers.map((s, i) => (i === 1 ? { ...s, skip: 2 } : s)),
+  }));
+  store.setRoundLimit(3);
+  store.setDebateEnabled(true);
+  const sends = () => dispatchedCommands().filter((c) => c.type === "message.dispatch");
+  publishThread(roomThread(thread.id, ["completed", "completed"]));
+  await vi.waitFor(() =>
+    expect(sends().map((c) => c.text)).toEqual([
+      roomTurnText("speaker 0", 2),
+      roomTurnText("speaker 2", 2),
+    ]),
+  );
+  publishThread(roomThread(thread.id, Array(4).fill("completed")));
+  await vi.waitFor(() =>
+    expect(
+      sends()
+        .slice(2)
+        .map((c) => c.text),
+    ).toEqual([0, 1, 2].map((i) => roomTurnText("speaker " + i, 3))),
   );
 });

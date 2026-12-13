@@ -600,7 +600,7 @@ export interface ChatComposerProps {
   onProviderModelSelect: (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: { focusComposer?: boolean; roomOptions?: ModelSelection["options"] },
   ) => boolean;
   onOpenProviderSetup: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
@@ -4305,7 +4305,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           multipleModelSelections !== null
             ? multipleModelSelections.map((selection) =>
                 selection.instanceId === selectedModelSelection.instanceId &&
-                selection.model === selectedModelSelection.model
+                selection.model === selectedModelSelection.model &&
+                !selection.options
                   ? selectedModelSelection
                   : selection,
               )

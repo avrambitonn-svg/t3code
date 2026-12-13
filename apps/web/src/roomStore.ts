@@ -9,6 +9,7 @@ import type {
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import type { RoomPlan, RoomSeats, Pause } from "./roomPlan";
 import type { RoomRole } from "./components/chat/roomProtocol";
 import { resolveStorage } from "./lib/storage";
 
@@ -19,6 +20,7 @@ export type RoomRoundLimit = (typeof ROOM_ROUND_LIMITS)[number];
 export interface RoomSpeaker {
   readonly selection: ModelSelection;
   readonly label: string;
+  readonly skip?: Pause | undefined;
   /** Set when the room gives out roles. */
   readonly role?: RoomRole | undefined;
 }
@@ -32,6 +34,8 @@ export interface RoomDebate {
   readonly interactionMode: ProviderInteractionMode;
   /** The round being spoken now; the user's message opens round 1. */
   readonly round: number;
+  readonly priorRuns?: number;
+  readonly currentSize?: number;
   /** The user message that opened the room turn; the debate is every run from it on. */
   readonly openingMessageId: MessageId;
   /** Latest round's hand-offs, including sends not yet visible in the subscription. */
@@ -39,6 +43,10 @@ export interface RoomDebate {
 }
 
 interface RoomStore {
+  readonly plans: Readonly<Record<string, RoomPlan | undefined>>;
+  readonly seats: Readonly<Record<string, RoomSeats | undefined>>;
+  readonly setPlan: (key: string, plan: RoomPlan | undefined) => void;
+  readonly setSeats: (key: string, seats: RoomSeats) => void;
   /** Whether a room keeps debating after every model answered once. */
   readonly debateEnabled: boolean;
   readonly roundLimit: RoomRoundLimit;
@@ -71,6 +79,10 @@ export const useRoomStore = create<RoomStore>()(
       setSummaryEnabled: (summaryEnabled) => set({ summaryEnabled }),
       setCompareEnabled: (compareEnabled) => set({ compareEnabled }),
       debates: {},
+      plans: {},
+      seats: {},
+      setPlan: (key, plan) => set((state) => ({ plans: { ...state.plans, [key]: plan } })),
+      setSeats: (key, seats) => set((state) => ({ seats: { ...state.seats, [key]: seats } })),
       setDebateEnabled: (debateEnabled) => set({ debateEnabled }),
       setRoundLimit: (roundLimit) => set({ roundLimit }),
       startDebate: (threadKey, debate) =>

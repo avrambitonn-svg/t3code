@@ -45,6 +45,10 @@ export async function queueRoomTurns(
   }
 }
 
+function speakersFor(debate: RoomDebate, round: number) {
+  return debate.speakers.filter(({ skip }) => skip !== "all" && (skip ?? 0) < round);
+}
+
 function debateRuns(debate: RoomDebate, projection: Projection): ReadonlyArray<Run> {
   const opening = projection.runs.find((run) => run.userMessageId === debate.openingMessageId);
   if (!opening) return [];
@@ -73,7 +77,9 @@ function roundReachedConsensus(
   if (debate.round < 2) return false;
   const live = appAtomRegistry.get(environmentThreadDetails.threadAtom(ref));
   if (!live) return false;
-  const lastRound = runs.slice(-debate.speakers.length);
+  if (debate.speakers.some(({ skip }) => typeof skip === "number" && skip >= debate.round))
+    return false;
+  const lastRound = runs.slice(-(debate.currentSize ?? debate.speakers.length));
   return lastRound.every((run) => {
     if (run.status !== "completed") return false;
     const replies = live.projection.messages.filter(
@@ -132,8 +138,8 @@ export async function stopRoomDebate(
 
 /** Hands the floor to one speaker for the closing summary: the judge when there is one. */
 async function queueRoomSummary(debate: RoomDebate): Promise<void> {
-  const speaker =
-    debate.speakers.find((candidate) => candidate.role === "judge") ?? debate.speakers[0];
+  const present = speakersFor(debate, debate.round);
+  const speaker = present.find((candidate) => candidate.role === "judge") ?? present[0];
   if (!speaker) return;
   await queueRoomTurns(
     scopedThreadKey(scopeThreadRef(debate.environmentId, debate.threadId)),
@@ -187,8 +193,9 @@ export async function advanceRoomDebate(
     await stopRoomDebate(ref);
     return;
   }
-  const expected = debate.round * debate.speakers.length;
-  const current = runs.slice(expected - debate.speakers.length);
+  const prior = debate.priorRuns ?? (debate.round - 1) * debate.speakers.length;
+  const expected = prior + (debate.currentSize ?? debate.speakers.length);
+  const current = runs.slice(prior);
   // Never cancel the initial answers or the rest of a round already under way.
   if (
     debate.round > 1 &&
@@ -222,7 +229,7 @@ export async function advanceRoomDebate(
   await queueRoomTurns(threadKey, async (queue) => {
     const round = debate.round + 1;
 
-    for (const speaker of debate.speakers) {
+    for (const speaker of speakersFor(debate, round)) {
       if (queue.stopped) return;
       const result = await runAtomCommand(
         appAtomRegistry,
@@ -254,6 +261,8 @@ export async function advanceRoomDebate(
       useRoomStore.getState().updateDebate(threadKey, (current) => ({
         ...current,
         round,
+        priorRuns: expected,
+        currentSize: queue.handOffIds.length,
         handOffIds: queue.handOffIds,
       }));
     }

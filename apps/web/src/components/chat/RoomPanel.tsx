@@ -1,15 +1,12 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+
 import { T } from "gt-react";
 import { type ComponentProps, useState } from "react";
 import { useRoomStore } from "../../roomStore";
 import { RoomSettings } from "./RoomControl";
 import { RoundTableOrderStrip } from "./RoundTableOrderStrip";
 
-export function RoomPanel({
-  threadRef,
-  ...order
-}: ComponentProps<typeof RoundTableOrderStrip> & { threadRef: ScopedThreadRef }) {
+export function RoomPanel({ threadRef, ...order }: ComponentProps<typeof RoundTableOrderStrip>) {
   const [settings, setSettings] = useState(false);
   const active = useRoomStore((state) => Boolean(state.debates[scopedThreadKey(threadRef)]));
   const button =
@@ -49,10 +46,10 @@ export function RoomPanel({
                   round.
                 </T>
               ) : (
-                <T>Everyone replies in order in this chat</T>
+                <T>Drag a card to change the speaking order</T>
               )}
             </p>
-            <RoundTableOrderStrip {...order} />
+            <RoundTableOrderStrip threadRef={threadRef} {...order} />
           </>
         )}
       </div>

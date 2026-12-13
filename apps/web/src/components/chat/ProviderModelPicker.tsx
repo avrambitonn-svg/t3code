@@ -19,7 +19,7 @@ import {
 } from "react";
 import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import { observeResize } from "~/lib/observeResize";
+
 import { cn } from "~/lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
@@ -161,19 +161,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   // Touch opens on the popup itself so the on-screen keyboard stays down until the search is tapped.
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const size = props.size ?? "sm";
-  const [shortBody, setShortBody] = useState(false);
-  const [showRoom, setShowRoom] = useState(false);
-  const split = shortBody && props.additiveSelection;
-  const observePickerBody = (body: HTMLDivElement | null) => {
-    if (!body || !props.additiveSelection) return;
-    return observeResize(body, ([entry]) => {
-      if (entry)
-        setShortBody(
-          entry.contentRect.height < 280 && body.ownerDocument.documentElement.clientWidth < 640,
-        );
-    });
-  };
-  if (showRoom && !split) setShowRoom(false);
+  const [showRoom, setShowRoom] = useState(true);
+  const split = props.additiveSelection === true;
+  if (!split && !showRoom) setShowRoom(true);
   const docked = props.effortColumn !== undefined;
 
   const activeEntry =
@@ -205,6 +195,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
 
   const setIsMenuOpen = (open: boolean) => {
+    if (open) setShowRoom(true);
     props.onOpenChange?.(open);
     if (props.open === undefined) {
       setUncontrolledIsMenuOpen(open);
@@ -390,7 +381,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         setIsMenuOpen(open);
       }}
       onOpenChangeComplete={(open) => {
-        if (!open) setShowRoom(false);
+        if (!open) setShowRoom(true);
         const target = takeOpenTarget(triggerRef.current);
         if (open && docked && target) openTarget(target);
       }}
@@ -508,7 +499,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             unlock?.();
           };
         }}
-        initialFocus={isCoarsePointer ? popupRef : searchInputRef}
+        initialFocus={isCoarsePointer || (split && showRoom) ? popupRef : searchInputRef}
         align={props.popupAlign ?? "start"}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
@@ -521,7 +512,19 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       >
         {props.effortColumn ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
-            <div className="flex max-h-(--available-height) flex-col">
+            <div
+              className="flex max-h-(--available-height) flex-col"
+              style={
+                split
+                  ? {
+                      backgroundImage:
+                        "linear-gradient(90deg,#E0805F,#F0B74A,#35C9A5,#6FA0F6,#B9A4FF)",
+                      backgroundSize: "100% 2px",
+                      backgroundRepeat: "no-repeat",
+                    }
+                  : undefined
+              }
+            >
               <div className="flex shrink-0 flex-wrap items-center justify-between border-b border-border empty:hidden">
                 {props.roomControls}
                 {split && (
@@ -540,16 +543,17 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   </button>
                 )}
               </div>
-              {/* One fixed height, so a model with more options never resizes the popup. Short
-                  windows shrink it and keep the footer. */}
+              {/* The room grows with the cards. Keep the search list at a fixed height. */}
               <div
-                ref={observePickerBody}
                 className={cn(
                   "flex h-86.5 min-h-0 max-sm:flex-col",
                   props.additiveSelection
-                    ? "max-sm:h-120 max-sm:w-[min(90vw,24rem)]"
+                    ? showRoom
+                      ? "h-auto max-h-[min(72dvh,39rem)] w-[min(94vw,32.5rem)]"
+                      : "h-86.5 w-[min(94vw,32.5rem)]"
                     : "max-sm:h-auto",
-                  split && "[&_[data-model-picker-content]]:flex-1",
+                  split &&
+                    "[&_[data-model-picker-content]]:max-w-none [&_[data-model-picker-content]]:flex-1",
                   split && showRoom && "[&_[data-model-picker-content]]:hidden",
                 )}
               >
@@ -558,14 +562,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   data-model-picker-effort
                   className={cn(
                     "flex min-h-0 w-48 flex-col sm:shrink-0 border-s border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-s-0",
-                    props.additiveSelection && "sm:w-60",
-                    split && (showRoom ? "flex-1" : "hidden"),
+                    props.additiveSelection && "w-full max-sm:h-auto border-s-0",
+                    split && (showRoom ? "flex-auto" : "hidden"),
                   )}
                   onKeyDown={(event) => {
                     if (
                       props.additiveSelection &&
                       event.target instanceof Element &&
-                      event.target.closest("input, [role=switch]")
+                      event.target.closest("input, select, [role=switch]")
                     )
                       return;
                     const backKey =

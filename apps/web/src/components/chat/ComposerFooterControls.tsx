@@ -1,3 +1,5 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useRoomStore } from "../../roomStore";
 import { RoomPanel } from "./RoomPanel";
 import type {
   ScopedThreadRef,
@@ -302,7 +304,7 @@ export function ComposerModelPicker({
   readonly onProviderModelSelect: (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: { focusComposer?: boolean; roomOptions?: ModelSelection["options"] },
   ) => boolean;
 }) {
   const gt = useGT();
@@ -319,39 +321,98 @@ export function ComposerModelPicker({
   }
   const discussion = multipleModelsEnabled && (explicitDiscussion || hasRoom);
   const roster = multipleModelSelections ?? [selectedModelSelection];
-  const applyRoster = (next: ReadonlyArray<ModelSelection>, keepDiscussion = true) => {
+  const key = scopedThreadKey(threadRef);
+  const saved = useRoomStore((state) => state.seats[key]);
+  const plan = useRoomStore((state) => state.plans[key]);
+  const debate = useRoomStore((state) => state.debateEnabled);
+  const limit = useRoomStore((state) => state.roundLimit);
+  const byId = new Map(roster.map((seat) => [seat.instanceId, seat]));
+  const order = (saved?.order ?? []).map((seat) => byId.get(seat.instanceId) ?? seat);
+  for (const seat of roster)
+    if (!order.some((s) => s.instanceId === seat.instanceId)) order.push(seat);
+  for (const entry of instanceEntries) {
+    if (!entry.enabled || order.some((s) => s.instanceId === entry.instanceId)) continue;
+    const options = modelOptionsByInstance.get(entry.instanceId)?.filter((m) => !m.isUnavailable);
+    const model = options?.find((m) => m.isDefault) ?? options?.[0];
+    if (model) order.push(createModelSelection(entry.instanceId, model.slug));
+  }
+  const applyRoster = (
+    next: ReadonlyArray<ModelSelection>,
+    seats: readonly ModelSelection[] = order,
+    keepDiscussion = true,
+  ) => {
     const first = next[0];
     if (!first || pickerProps.disabled) return;
-    if (next.length > 1) {
-      onMultipleModelSelectionsChange(next);
-      return;
-    }
-    // The send path treats any non-null singleton as a separate worktree request.
-    if (multipleModelSelections !== null) {
-      // A locked provider may reject the pick. Keep the original roster on rejection.
-      if (!onProviderModelSelect(first.instanceId, first.model, { focusComposer: false })) return;
-      onMultipleModelSelectionsChange(null);
+    if (next.length === 1) {
+      if (
+        !onProviderModelSelect(first.instanceId, first.model, {
+          focusComposer: false,
+          roomOptions: first.options,
+        })
+      )
+        return;
+      if (multipleModelSelections !== null) onMultipleModelSelectionsChange(null);
+    } else onMultipleModelSelectionsChange(next);
+    const store = useRoomStore.getState();
+    store.setSeats(key, {
+      order: seats,
+      enabled: (keepDiscussion ? next : roster).map((s) => s.instanceId),
+    });
+    if (!keepDiscussion || next.length < 2) store.setPlan(key, undefined);
+    else if (plan) {
+      const enabled = new Set(next.map((s) => s.instanceId));
+      const pauses = Object.fromEntries(
+        next.flatMap((s) =>
+          plan.pauses?.[s.instanceId] ? [[s.instanceId, plan.pauses[s.instanceId]!]] : [],
+        ),
+      );
+      const from = Math.max(
+        0,
+        next.findIndex((s) => s.instanceId === plan.start),
+      );
+      if (next.slice(from).every((s) => pauses[s.instanceId]))
+        delete pauses[next[from]!.instanceId];
+      store.setPlan(key, {
+        ...(plan.start && enabled.has(plan.start) ? { start: plan.start } : {}),
+        full: !!plan.full,
+        pauses,
+      });
     }
     setExplicitDiscussion(keepDiscussion);
   };
   const toggleModel = (instanceId: ProviderInstanceId, model: string) => {
-    const matchesModel = (selection: ModelSelection) => {
-      if (selection.instanceId !== instanceId) return false;
-      const entry = instanceEntries.find((entry) => entry.instanceId === selection.instanceId);
-      const resolvedModel = resolveModelPickerSelectedModel({
-        driverKind: entry?.driverKind,
-        model: selection.model,
-        options: modelOptionsByInstance?.get(selection.instanceId) ?? [],
+    const existing = byId.get(instanceId);
+    const resolved =
+      existing &&
+      resolveModelPickerSelectedModel({
+        driverKind: instanceEntries.find((e) => e.instanceId === instanceId)?.driverKind,
+        model: existing.model,
+        options: modelOptionsByInstance.get(instanceId) ?? [],
       });
-      return (resolvedModel?.slug ?? selection.model) === model;
-    };
-    const exists = roster.some(matchesModel);
-    const next = exists
-      ? roster.filter((selection) => !matchesModel(selection))
-      : [...roster, createModelSelection(instanceId, model)];
-
-    applyRoster(next);
+    if (existing && (resolved?.slug ?? existing.model) === model) {
+      applyRoster(roster.filter((s) => s.instanceId !== instanceId));
+      return;
+    }
+    const seat = order.find((s) => s.instanceId === instanceId);
+    const replacement = seat?.model === model ? seat : createModelSelection(instanceId, model);
+    const next = seat ? order.map((s) => (s === seat ? replacement : s)) : [...order, replacement];
+    applyRoster(
+      next.filter((s) => byId.has(s.instanceId) || s.instanceId === instanceId),
+      next,
+    );
   };
+  const paused = Object.keys(plan?.pauses ?? {}).length;
+  const startIndex = roster.findIndex((s) => s.instanceId === plan?.start);
+  const firstId =
+    startIndex < 0
+      ? undefined
+      : roster.slice(startIndex).find((s) => !plan?.pauses?.[s.instanceId])?.instanceId;
+  const startName = instanceEntries.find((e) => e.instanceId === firstId)?.displayName;
+  const detail = [
+    startName ? gt`From ${{ name: startName }}` : "",
+    paused ? gt`${{ paused }} paused` : "",
+    debate ? (limit === null ? gt`No limit` : gt`${{ limit }} rounds`) : "",
+  ].filter(Boolean);
   return (
     <ProviderModelPicker
       {...pickerProps}
@@ -360,6 +421,10 @@ export function ComposerModelPicker({
           <RoomPanel
             threadRef={threadRef}
             selections={roster}
+            order={order}
+            modelOptions={modelOptionsByInstance}
+            disabledReason={pickerProps.getModelDisabledReason}
+            onToggle={toggleModel}
             providerInstanceEntries={instanceEntries}
             onChange={applyRoster}
           />
@@ -369,8 +434,12 @@ export function ComposerModelPicker({
       }
       {...(discussion
         ? roster.length > 1
-          ? { multipleTriggerLabel: gt`Discussion · ${{ count: roster.length }}` }
-          : {}
+          ? {
+              multipleTriggerLabel: [gt`Discussion · ${{ count: roster.length }}`, ...detail].join(
+                " · ",
+              ),
+            }
+          : { triggerSuffix, triggerDetail: triggerDetail ?? null }
         : { triggerSuffix, triggerDetail: triggerDetail ?? null })}
       {...(multipleModelsEnabled
         ? {
@@ -387,7 +456,7 @@ export function ComposerModelPicker({
                   type="button"
                   aria-pressed={!discussion}
                   onClick={() => {
-                    if (discussion) applyRoster(roster.slice(0, 1), false);
+                    if (discussion) applyRoster(roster.slice(0, 1), order, false);
                   }}
                   className="rounded-md px-2 py-1 hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary"
                 >
@@ -396,7 +465,20 @@ export function ComposerModelPicker({
                 <button
                   type="button"
                   aria-pressed={discussion}
-                  onClick={() => setExplicitDiscussion(true)}
+                  onClick={() => {
+                    if (!discussion && saved?.enabled.length) {
+                      const restored = order.filter(
+                        (s) =>
+                          saved.enabled.includes(s.instanceId) &&
+                          instanceEntries.some((e) => e.enabled && e.instanceId === s.instanceId),
+                      );
+                      if (restored.length > 1) {
+                        applyRoster(restored);
+                        return;
+                      }
+                    }
+                    setExplicitDiscussion(true);
+                  }}
                   className="rounded-md px-2 py-1 hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary"
                 >
                   <T>Discussion</T>
