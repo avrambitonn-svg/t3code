@@ -33,7 +33,7 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { Button } from "../ui/button";
 import { usePortalContainer } from "../ui/portal-container";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
-import type { OpenSideChatTarget } from "./openSideChats";
+import { handleSideChatMenuKeyDown, type OpenSideChatTarget } from "./openSideChats";
 
 export function AssistantSelectionToolbar({
   viewport,
@@ -71,6 +71,8 @@ export function AssistantSelectionToolbar({
   const [sideChatChooserOpen, setSideChatChooserOpen] = useState(false);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const citeButtonRef = useRef<HTMLButtonElement>(null);
+  const sideChatTriggerRef = useRef<HTMLButtonElement>(null);
+  const sideChatMenuRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
   const backgroundThread = use(BackgroundThreadContext);
   const hiddenThread = use(HiddenThreadContext);
@@ -313,6 +315,7 @@ export function AssistantSelectionToolbar({
         ) : null}
         {canQuoteToSideChat ? (
           <Button
+            ref={sideChatTriggerRef}
             type="button"
             size="sm"
             variant="ghost"
@@ -320,11 +323,31 @@ export function AssistantSelectionToolbar({
             data-quote-to-side-chat-action
             aria-expanded={availableSideChats.length > 1 ? sideChatChooserOpen : undefined}
             aria-haspopup={availableSideChats.length > 1 ? "menu" : undefined}
+            onKeyDown={(event) => {
+              if (availableSideChats.length > 1 && event.key === "ArrowDown") {
+                event.preventDefault();
+                event.stopPropagation();
+                setSideChatChooserOpen(true);
+                requestAnimationFrame(() => {
+                  sideChatMenuRef.current
+                    ?.querySelector<HTMLButtonElement>('[role="menuitem"]:enabled')
+                    ?.focus({ preventScroll: true });
+                });
+              }
+            }}
             onClick={() => {
               if (availableSideChats.length === 1) {
                 quoteToSideChat(availableSideChats[0]!.threadId);
               } else {
-                setSideChatChooserOpen((open) => !open);
+                const nextOpen = !sideChatChooserOpen;
+                setSideChatChooserOpen(nextOpen);
+                if (nextOpen) {
+                  requestAnimationFrame(() => {
+                    sideChatMenuRef.current
+                      ?.querySelector<HTMLButtonElement>('[role="menuitem"]:enabled')
+                      ?.focus({ preventScroll: true });
+                  });
+                }
               }
             }}
           >
@@ -356,8 +379,15 @@ export function AssistantSelectionToolbar({
       </div>
       {canQuoteToSideChat && sideChatChooserOpen && availableSideChats.length > 1 ? (
         <div
+          ref={sideChatMenuRef}
           role="menu"
           aria-label={gt`Choose side chat`}
+          onKeyDown={(event) =>
+            handleSideChatMenuKeyDown(event, {
+              onClose: () => setSideChatChooserOpen(false),
+              returnFocusTo: sideChatTriggerRef.current,
+            })
+          }
           className="flex flex-col gap-0.5 border-t border-border pt-1"
         >
           {availableSideChats.map((target) => (

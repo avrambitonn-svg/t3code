@@ -187,6 +187,15 @@ export function useChildThreadInputs(ref: ScopedThreadRef | null) {
   );
 }
 
+/** Side chats belonging to `ref`, held steady across streaming ticks; see sideChatsAtom. */
+export function useThreadSideChats(
+  ref: ScopedThreadRef | null,
+): ReadonlyArray<EnvironmentThreadShell> {
+  return useAtomValue(
+    ref === null ? EMPTY_THREAD_SHELLS_ATOM : environmentThreadShells.sideChatsAtom(ref),
+  );
+}
+
 export function useThreadProjection(ref: ScopedThreadRef | null): EnvironmentThread | null {
   return useAtomValue(
     ref === null ? EMPTY_THREAD_PROJECTION_ATOM : environmentThreadDetails.threadAtom(ref),

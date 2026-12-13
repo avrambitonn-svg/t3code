@@ -20,7 +20,11 @@ import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../../rightPanelLayout";
 import { useRightPanelStore } from "../../rightPanelStore";
 import ChatMarkdown from "../ChatMarkdown";
 import { observeAssistantCitationCommentSource } from "../chat/AssistantCitationSource";
-import { quoteCitationToOpenSideChat, useOpenSideChats } from "../chat/openSideChats";
+import {
+  handleSideChatMenuKeyDown,
+  quoteCitationToOpenSideChat,
+  useOpenSideChats,
+} from "../chat/openSideChats";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 
@@ -53,6 +57,8 @@ export function ArtifactText({
   const isSheet = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
   const viewportRef = useRef<HTMLDivElement>(null);
   const sourceRef = useRef<HTMLDivElement>(null);
+  const sideChatTriggerRef = useRef<HTMLButtonElement>(null);
+  const sideChatMenuRef = useRef<HTMLDivElement>(null);
   const openSideChats = useOpenSideChats(threadRef);
   const [selection, setSelection] = useState<AssistantTextSelector | null>(null);
   const [sideChatChooserOpen, setSideChatChooserOpen] = useState(false);
@@ -210,6 +216,7 @@ export function ArtifactText({
                     }}
                   >
                     <Button
+                      ref={sideChatTriggerRef}
                       type="button"
                       size="xs"
                       variant="outline"
@@ -217,7 +224,29 @@ export function ArtifactText({
                       aria-expanded={sideChatChooserOpen}
                       aria-haspopup="menu"
                       onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => setSideChatChooserOpen((open) => !open)}
+                      onKeyDown={(event) => {
+                        if (event.key === "ArrowDown") {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setSideChatChooserOpen(true);
+                          requestAnimationFrame(() => {
+                            sideChatMenuRef.current
+                              ?.querySelector<HTMLButtonElement>('[role="menuitem"]:enabled')
+                              ?.focus({ preventScroll: true });
+                          });
+                        }
+                      }}
+                      onClick={() => {
+                        const nextOpen = !sideChatChooserOpen;
+                        setSideChatChooserOpen(nextOpen);
+                        if (nextOpen) {
+                          requestAnimationFrame(() => {
+                            sideChatMenuRef.current
+                              ?.querySelector<HTMLButtonElement>('[role="menuitem"]:enabled')
+                              ?.focus({ preventScroll: true });
+                          });
+                        }
+                      }}
                     >
                       <MessagesSquareIcon className="size-3.5" />
                       <T>Quote to side chat</T>
@@ -225,9 +254,16 @@ export function ArtifactText({
                     </Button>
                     {sideChatChooserOpen ? (
                       <div
+                        ref={sideChatMenuRef}
                         role="menu"
                         aria-label={gt`Choose side chat`}
                         onMouseDown={(event) => event.preventDefault()}
+                        onKeyDown={(event) =>
+                          handleSideChatMenuKeyDown(event, {
+                            onClose: () => setSideChatChooserOpen(false),
+                            returnFocusTo: sideChatTriggerRef.current,
+                          })
+                        }
                         className="absolute end-0 bottom-full z-20 mb-1 flex min-w-44 flex-col gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
                       >
                         {openSideChats.map((target) => (

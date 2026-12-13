@@ -2,11 +2,12 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { AssistantCitation, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { formatAssistantCitationForComposer } from "../../composer-logic";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { type ThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
-import { useThreadShells } from "../../state/entities";
+import { useThreadSideChats } from "../../state/entities";
 
 export interface OpenSideChatTarget {
   readonly threadId: ThreadId;
@@ -68,6 +69,58 @@ export function quoteCitationToOpenSideChat(
   return true;
 }
 
+/** Handles ArrowUp/ArrowDown/Home/End/Escape navigation inside an inline role="menu" chooser. */
+export function handleSideChatMenuKeyDown(
+  event: ReactKeyboardEvent<HTMLElement>,
+  options: {
+    readonly onClose: () => void;
+    readonly returnFocusTo?: HTMLElement | null;
+  },
+): void {
+  const items = Array.from(
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:enabled'),
+  );
+  if (items.length === 0) return;
+  const active = event.currentTarget.ownerDocument.activeElement;
+  const currentIndex = active instanceof HTMLButtonElement ? items.indexOf(active) : -1;
+  switch (event.key) {
+    case "ArrowDown": {
+      event.preventDefault();
+      event.stopPropagation();
+      const next = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length;
+      items[next]?.focus({ preventScroll: true });
+      break;
+    }
+    case "ArrowUp": {
+      event.preventDefault();
+      event.stopPropagation();
+      const prev = currentIndex <= 0 ? items.length - 1 : currentIndex - 1;
+      items[prev]?.focus({ preventScroll: true });
+      break;
+    }
+    case "Home": {
+      event.preventDefault();
+      event.stopPropagation();
+      items[0]?.focus({ preventScroll: true });
+      break;
+    }
+    case "End": {
+      event.preventDefault();
+      event.stopPropagation();
+      items[items.length - 1]?.focus({ preventScroll: true });
+      break;
+    }
+    case "Escape": {
+      if (event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      options.onClose();
+      options.returnFocusTo?.focus({ preventScroll: true });
+      break;
+    }
+  }
+}
+
 export function useOpenSideChats(
   parentRef: ScopedThreadRef | null,
 ): ReadonlyArray<OpenSideChatTarget> {
@@ -76,10 +129,10 @@ export function useOpenSideChats(
     parentKey ? state.byThreadKey[parentKey] : undefined,
   );
   const hasThreadSurfaces = Boolean(panel?.surfaces.some((surface) => surface.kind === "thread"));
-  const shells = useThreadShells(parentRef !== null && hasThreadSurfaces);
+  const sideChats = useThreadSideChats(parentRef !== null && hasThreadSurfaces ? parentRef : null);
   if (!parentRef || !panel || !hasThreadSurfaces) return [];
   const byKey = new Map<string, EnvironmentThreadShell>();
-  for (const shell of shells) {
+  for (const shell of sideChats) {
     byKey.set(scopedThreadKey({ environmentId: shell.environmentId, threadId: shell.id }), shell);
   }
   return resolveOpenSideChats({
