@@ -32,8 +32,8 @@ export function RoundTableOrderStrip({
 }) {
   const gt = useGT();
   const roles = useRoomStore((state) => state.rolesEnabled);
-  const [undo, setUndo] = useState<ReadonlyArray<ModelSelection> | null>(null);
-  const [editing, setEditing] = useState<number | null>(null);
+  const [undo, setUndo] = useState<{ seat: ModelSelection; index: number } | null>(null);
+  const [editingKey, setEditingKey] = useState<string | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
   // Focus lands on a seat as it commits; a later frame would lose to the popup's own focus repair.
@@ -73,27 +73,38 @@ export function RoundTableOrderStrip({
     };
   });
 
+  const editing = selections.findIndex((selection) => seatKey(selection) === editingKey);
+  const setEditing = (index: number) => {
+    const selection = selections[index];
+    setEditingKey(selection ? seatKey(selection) : null);
+  };
+  // Undo brings back only the removed seat, so later edits to the others stay.
+  const restorable =
+    undo && !selections.some((selection) => seatKey(selection) === seatKey(undo.seat))
+      ? undo
+      : null;
+
   const move = (from: number, to: number) => {
     if (to < 0 || to >= selections.length || from === to) return;
     const next = [...selections];
     const [item] = next.splice(from, 1);
     if (item === undefined) return;
     next.splice(to, 0, item);
-    setUndo(null);
     onChange(next);
   };
   const remove = (index: number) => {
     if (selections.length < 2) return;
-    setUndo(selections);
+    const seat = selections[index];
+    if (seat) setUndo({ seat, index });
     onChange(selections.filter((_, candidate) => candidate !== index));
   };
 
-  const open = editing === null ? undefined : seats[editing];
-  if (editing !== null && !open) setEditing(null);
+  const open = seats[editing];
+  if (editingKey !== null && !open) setEditingKey(null);
   if (open) {
     const close = () => {
-      focusSeat(editing ?? 0);
-      setEditing(null);
+      focusSeat(editing);
+      setEditingKey(null);
     };
     return (
       <div
@@ -136,7 +147,7 @@ export function RoundTableOrderStrip({
             style={{ background: open.color }}
           />
           <span className="min-w-0 break-words">
-            <bdi>{editing === null ? "" : `${editing + 1}. `}</bdi>
+            <bdi>{`${editing + 1}. `}</bdi>
             <bdi>{open.agent}</bdi>
           </span>
         </button>
@@ -162,7 +173,7 @@ export function RoundTableOrderStrip({
           <T>One participant left. Messages go to it alone until you add another model.</T>
         </p>
       ) : null}
-      {undo ? (
+      {restorable ? (
         <Button
           type="button"
           variant="outline"
@@ -170,10 +181,10 @@ export function RoundTableOrderStrip({
           data-room-undo
           className="self-start"
           onClick={() => {
-            const back = undo.findIndex((seat) => !selections.includes(seat));
+            const at = Math.min(restorable.index, selections.length);
             setUndo(null);
-            onChange(undo);
-            focusSeat(Math.max(back, 0));
+            onChange([...selections.slice(0, at), restorable.seat, ...selections.slice(at)]);
+            focusSeat(at);
           }}
         >
           <T>Undo remove</T>
@@ -194,7 +205,7 @@ export function RoundTableOrderStrip({
               }}
               data-room-seat
               tabIndex={0}
-              key={`${seat.selection.instanceId}:${seat.selection.model}`}
+              key={seatKey(seat.selection)}
               aria-label={[`${index + 1}. ${label}`, seat.effort].filter(Boolean).join(", ")}
               aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete Enter"
               draggable
@@ -343,3 +354,5 @@ export function RoundTableOrderStrip({
     </div>
   );
 }
+
+const seatKey = (selection: ModelSelection) => `${selection.instanceId}:${selection.model}`;
