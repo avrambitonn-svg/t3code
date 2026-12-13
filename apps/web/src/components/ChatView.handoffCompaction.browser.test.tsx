@@ -242,7 +242,7 @@ it.each(["survivor", "reorder"] as const)(
   },
 );
 
-it("sends each discussion seat at its own reasoning level", async () => {
+function withLevels<P extends { readonly models: ReadonlyArray<object> }>(provider: P) {
   const levels = {
     optionDescriptors: [
       {
@@ -257,10 +257,13 @@ it("sends each discussion seat at its own reasoning level", async () => {
       },
     ],
   };
-  const withLevels = <P extends { readonly models: ReadonlyArray<object> }>(provider: P) => ({
+  return {
     ...provider,
     models: provider.models.map((model) => ({ ...model, capabilities: levels })),
-  });
+  };
+}
+
+it("sends each discussion seat at its own reasoning level", async () => {
   const thread = coldClaudeThread("thread-room-levels");
   using _environment = installFakeEnvironment([thread], {
     acceptCommands: true,
@@ -325,24 +328,6 @@ it("sends each discussion seat at its own reasoning level", async () => {
 });
 
 it("keeps a seat's reasoning level when it is the last one left", async () => {
-  const levels = {
-    optionDescriptors: [
-      {
-        id: "effort",
-        label: "Reasoning",
-        type: "select" as const,
-        options: [
-          { id: "low", label: "Low" },
-          { id: "medium", label: "Medium", isDefault: true },
-          { id: "high", label: "High" },
-        ],
-      },
-    ],
-  };
-  const withLevels = <P extends { readonly models: ReadonlyArray<object> }>(provider: P) => ({
-    ...provider,
-    models: provider.models.map((model) => ({ ...model, capabilities: levels })),
-  });
   const thread = coldClaudeThread("thread-room-lone-seat");
   using _environment = installFakeEnvironment([thread], {
     acceptCommands: true,
@@ -403,7 +388,7 @@ it("keeps a seat's reasoning level when it is the last one left", async () => {
 
 it("keeps provider cards in sync with individual draft seats", async () => {
   using _environment = installFakeEnvironment([], {
-    providers: [CODEX_PROVIDER, CLAUDE_PROVIDER],
+    providers: [CODEX_PROVIDER, withLevels(CLAUDE_PROVIDER)],
     requiredWorktreeBootstrap: true,
   });
   __setClientSettingsForTests({
@@ -437,6 +422,9 @@ it("keeps provider cards in sync with individual draft seats", async () => {
   const trigger = document.querySelector<HTMLButtonElement>("[data-chat-provider-model-picker]");
   if (!trigger) throw new Error("Missing model picker");
   await userEvent.click(trigger);
+  await page.getByRole("button", { name: /Options for Claude Opus 4.6/ }).click();
+  await page.getByRole("radio", { name: "High", exact: true }).click();
+  await userEvent.keyboard("{Escape}");
   const search = page.getByPlaceholder("Search models...");
   await userEvent.type(search, "GPT-5.5");
   await page.getByRole("option", { name: /GPT-5.5/ }).click();
@@ -448,9 +436,7 @@ it("keeps provider cards in sync with individual draft seats", async () => {
   await codex.click();
   await vi.waitFor(() => expect(positions()).toEqual(["1"]));
   await expect.element(claude).toBeDisabled();
-  await expect
-    .element(page.getByRole("button", { name: "Claude Opus 4.6", exact: true }))
-    .toBeVisible();
+  await expect.element(page.getByRole("button", { name: /Claude Opus 4.6.*High/ })).toBeVisible();
 });
 
 function roomThread(
