@@ -24,13 +24,13 @@ All component paths below are relative to `apps/web/src/components/`. Run shell 
 - `apps/web/src/i18n/translations/en.json` and `he.json` carry localized labels using the project's extraction conventions.
 - Read `chat/useComposerSend.ts` around 792 and 1758 as the contract. Two or more selections queue on one thread. Never pass a singleton array to this sender. Leave the queue, debate snapshot, settings scope and stop behavior unchanged.
 
-## UX decisions for review
+## Agreed UX decisions
 
 Ship two modes. Shift adds a second model and enters Discussion. The fork already queues multiple models on one thread. Keep upstream parallel worktree dispatch out of this change and preserve its code for a separately scoped future option. No new worktrees from a discussion. Explain this in the picker with localized text "Everyone replies in order in this chat". Hide the mode switch when multiple models are unavailable.
 
-The only editor is the existing right picker. The closed trigger uses one line, with the discussion icon and seat count even at one, full ordered names in its accessible description and tooltip. Preserve the current accessible model name for one seat. The open picker shows a fixed mode row and replaces the solo effort column with Participants or Settings. A single seat answers alone. Switching to Single keeps the first seat. Disable removal of the last seat. Preserve options on retained selections, including two models from the same provider. No automatic turn or dispatch on edits.
+The right picker is the only editor in the composer footer. Its single-line trigger shows model icons and a localized count for two or more seats, with full ordered names in the accessible label and tooltip. One seat shows its model name. Preserve the current accessible model name for one seat. The open picker shows a fixed mode row and replaces the solo effort column with Participants or Settings. A single seat answers alone. Switching to Single keeps the first seat. Disable removal of the last seat. Preserve options on retained selections, including two models from the same provider. No automatic turn or dispatch on edits.
 
-- `ChatView.tsx`, `chat/DraftHeroHeadline.tsx` and `chat/DraftAgentRoster.tsx` show a read-only draft summary derived from the same selections.
+- `ChatView.tsx`, `chat/DraftHeroHeadline.tsx` and `chat/DraftAgentRoster.tsx` retain interactive shortcuts on empty drafts backed by the same ordered selections.
 - Create `chat/RoomPanel.tsx` for the two views inside the existing docked column. Use the existing scroll boundary and keyboard focus rules described below.
 
 ## Task 1 — Make discussion mode explicit
@@ -201,7 +201,7 @@ export function RoomPanel(props: ComponentProps<typeof RoundTableOrderStrip>) {
 }
 ```
 
-- [ ] **5b. Swap the column.** Destructure effortColumn, triggerSuffix and triggerDetail from ComposerModelPicker props before spreading pickerProps. Pass the following to ProviderModelPicker. Keep its permissions footer. Hide stale effort in the tooltip and accessible label too. In discussion replace the visible trigger text with a localized count and retain allModelNames for accessibility. Do not change the trigger's height.
+- [ ] **5b. Swap the column.** Destructure effortColumn, triggerSuffix and triggerDetail from ComposerModelPicker props before spreading pickerProps. Pass the following to ProviderModelPicker. Keep its permissions footer. Hide stale effort in the tooltip and accessible label too. Add `multipleTriggerLabel?: string` to ProviderModelPicker and use `props.triggerLabel ?? props.multipleTriggerLabel ?? multipleLabel ?? triggerTitle` for triggerText only. Pass multipleTriggerLabel only for discussion with two or more seats, localized as “דיון · 3” for three. Leave triggerLabel unset to preserve icons, allModelNames and the one-seat accessible name. Do not change the trigger's height.
 
 ```tsx
 effortColumn={discussion ? (
@@ -223,7 +223,9 @@ if (activeView) {
 }
 ```
 
-- [ ] **5d. Bound the popup.** Use the existing desktop body height for both modes, keeping the mode row and footer fixed while the body shrinks. Below sm use the existing stacked layout, with min-h-0 and independently scrollable list and panel. Test at 360×640 and 640×360 with keyboard visible. For short viewports below sm with less than 280px of body space use one pane at a time with a Models / Room switch, preserving search and restoring focus. Keep the first pane on Models by default. Verify mode changes never expand the composer or obscure Send after closing.
+- [ ] **5d. Explain scope.** Show “חל על כל החדרים” above the Settings switches. In Participants show “השינוי ייכנס לתוקף בהודעה הבאה” only when the current thread has an active debate. Reuse RoomDebateBanner's scoped debate lookup in ChatComposer, pass the boolean through ComposerControlsBar and ComposerModelPicker to RoomPanel, and keep it out of the order editor props. Localize both strings. Test a running room and a second idle room, then stop the debate and verify the notice disappears. Check two seats show icons and the count with both names accessible, and one seat retains its exact model name.
+
+- [ ] **5e. Bound the popup.** Use the existing desktop body height for both modes, keeping the mode row and footer fixed while the body shrinks. Below sm use the existing stacked layout, with min-h-0 and independently scrollable list and panel. Test at 360×640 and 640×360 with keyboard visible. For short viewports below sm with less than 280px of body space use one pane at a time with a Models / Room switch, preserving search and restoring focus. Keep the first pane on Models by default. Verify mode changes never expand the composer or obscure Send after closing.
 
 - [ ] **6. Localize and verify.** Run `(cd apps/web && vp run i18n:generate)` and inspect the diff for generated keys. Match the corresponding English keys in he.json to יחיד, דיון משותף, משתתפים and הגדרות. Include role labels, count and the same-chat hint. Reuse existing keys where present. Exclude unrelated catalog churn. Run `run_room_tests` and expect all cases green.
 
@@ -231,7 +233,7 @@ if (activeView) {
 
 ```sh
 git add -- "$components/chat/RoomPanel.tsx"
-git add -p -- "$components/ChatView.handoffCompaction.browser.test.tsx" "$components"/chat/{ChatComposer,ComposerFooterControls,RoomControl,RoundTableOrderStrip,ProviderModelPicker}.tsx apps/web/src/i18n/translations/{en,he}.json
+git add -p -- "$components/ChatView.handoffCompaction.browser.test.tsx" "$components"/chat/{ChatComposer,ComposerControlsBar,ComposerFooterControls,RoomControl,RoundTableOrderStrip,ProviderModelPicker}.tsx apps/web/src/i18n/translations/{en,he}.json
 git diff --cached --check && git commit -m "feat(web): move discussion order and settings into the model picker"
 ```
 
@@ -272,48 +274,43 @@ git add -p -- "$components/ChatView.handoffCompaction.browser.test.tsx"
 git diff --cached --check && git commit -m "test(web): verify reordered speakers dispatch on one thread"
 ```
 
-## Task 4 — Keep the new-chat preview consistent
+## Task 4 — Keep interactive draft cards synchronized
 
-- [ ] **1. Write a failing test** in `chat/DraftAgentRoster.browser.test.tsx`. Use the same render helper and Vitest imports as the composer browser case. Import DraftAgentRoster from its sibling module. Exercise two models from one provider, a case the current instance-based filter groups together.
+- [ ] **1. Add a failing regression** in the composer browser suite using the existing fake providers and a new draft with multi-model support. Select GPT-5.5, Claude Opus 4.6 and GPT-5.4 in that order through the right picker. Assert the same provider card shows both positions.
 
 ```tsx
-it("previews individual seats in order without a second editor", async () => {
-  await using _app = await render(<DraftAgentRoster labels={["GPT-5.5", "GPT-5.4", "Claude"]} />, {
-    router: false,
-  });
-  const rows = document.querySelectorAll("[data-agent-roster] li");
-  expect(Array.from(rows, (row) => row.textContent)).toEqual(["GPT-5.5", "GPT-5.4", "Claude"]);
-  expect(document.querySelector("[data-agent-roster] button")).toBeNull();
-});
+const positions = () =>
+  Array.from(
+    document.querySelectorAll("[data-agent-roster-card] [data-seat-positions]"),
+    (node) => node.textContent,
+  );
+await vi.waitFor(() => expect(positions()).toEqual(expect.arrayContaining(["1, 3", "2"])));
 ```
 
-- [ ] **2. Run** `(cd apps/web && vp test run --maxWorkers=1 src/components/chat/DraftAgentRoster.browser.test.tsx)`. Expect failure because the current component requires provider controls.
+- [ ] **2. Run** `run_room_tests`. Expect no position badges before the change.
 
-- [ ] **3. Make the preview read-only.** Replace the interactive list in DraftAgentRoster with the following component. Replace DraftAgentRosterControls in DraftHeroHeadline with `roster?: readonly ModelSelection[]` and resolve ordered labels with roundTableSpeakerLabel using useProviderEntries in a child mounted only when rosterEnvironmentId exists. In ChatView pass `roster={multipleModelSelections ?? []}`. Remove unused imports and callbacks only from the preview. Keep the existing composer callbacks. Hide the preview when fewer than two seats exist.
+- [ ] **3. Update chat/DraftAgentRoster.tsx.** Keep the existing controls and callbacks from ChatView and DraftHeroHeadline. Compute every seat number inside the provider map directly from seated. Display these positions on the card and include them in its localized accessible name. Explain visibly that clicking a selected provider removes all its models. Disable removal when it would empty the room. Preserve the existing single-model fallback when multi-selection is unavailable.
 
 ```tsx
-export function DraftAgentRoster({ labels }: { labels: readonly string[] }) {
-  if (labels.length < 2) return null;
-  return (
-    <ol data-agent-roster className="flex max-w-full gap-2 overflow-hidden text-xs">
-      {labels.map((label, index) => (
-        <li className="truncate" key={index} title={label}>
-          <bdi>{label}</bdi>
-        </li>
-      ))}
-    </ol>
-  );
+const positions = seated.flatMap((selection, index) =>
+  selection.instanceId === entry.instanceId ? [index + 1] : [],
+);
+const wouldEmpty = positions.length > 0 && positions.length === seated.length;
+```
+
+```tsx
+{
+  positions.length > 0 && <bdi data-seat-positions>{positions.join(", ")}</bdi>;
 }
 ```
 
-- [ ] **4. Repeat the draft test and run** `run_room_tests`. Expect green. In a new draft select two models from one provider, reorder, remove the first and send. Verify the preview follows each edit, the survivor keeps its options, and no extra conversation is created. In a draft without multi-model support verify solo selection still works.
+- [ ] **4. Verify both directions.** Reorder in the picker and check the numbers immediately. Remove the two-model provider by card and verify Claude survives as seat 1. Re-add a provider by card and verify it appears last in the picker. Check that a sole provider with two seats cannot clear the room. Restore solo behavior when multi-selection is unavailable. Run `run_room_tests` and expect all cases green.
 
 - [ ] **5. Review and commit.**
 
 ```sh
-git add -- "$components/chat/DraftAgentRoster.browser.test.tsx"
-git add -p -- "$components/ChatView.tsx" "$components"/chat/{DraftAgentRoster,DraftHeroHeadline}.tsx
-git diff --cached --check && git commit -m "fix(web): derive the draft preview from ordered discussion seats"
+git add -p -- "$components/ChatView.handoffCompaction.browser.test.tsx" "$components/chat/DraftAgentRoster.tsx" apps/web/src/i18n/translations/{en,he}.json
+git diff --cached --check && git commit -m "feat(web): show ordered seats on interactive draft cards"
 ```
 
 ## Follow-up scope
