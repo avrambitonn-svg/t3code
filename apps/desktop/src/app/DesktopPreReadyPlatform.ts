@@ -58,6 +58,7 @@ export class DesktopPreReadyElectronOptions extends Context.Service<
 >()("@t3tools/desktop/app/DesktopPreReadyPlatform/DesktopPreReadyElectronOptions") {}
 
 const LinuxDesktopEntryConfig = Config.all({
+  t3Home: trimmedString("T3CODE_HOME"),
   xdgDataHome: trimmedString("XDG_DATA_HOME"),
   launcherPath: trimmedString("T3CODE_DESKTOP_LAUNCHER_PATH"),
   appImagePath: trimmedString("APPIMAGE"),
@@ -93,10 +94,12 @@ export const make = Effect.gen(function* () {
       // The portal also requires a valid desktop entry. An AppImage update may
       // have removed the executable referenced by the previous launch's entry.
       try {
+        const roundTable = linux.linuxDesktopEntryName === "round-table-t3.desktop";
+        const dataHome = roundTable
+          ? Option.orElse(linuxDesktopEntryConfig.t3Home, () => linuxDesktopEntryConfig.xdgDataHome)
+          : linuxDesktopEntryConfig.xdgDataHome;
         const applicationsDir = NodePath.posix.join(
-          Option.getOrElse(linuxDesktopEntryConfig.xdgDataHome, () =>
-            NodePath.posix.join(homeDirectory, ".local", "share"),
-          ),
+          Option.getOrElse(dataHome, () => NodePath.posix.join(homeDirectory, ".local", "share")),
           "applications",
         );
         NodeFS.mkdirSync(applicationsDir, { recursive: true });
@@ -168,6 +171,7 @@ export const make = Effect.gen(function* () {
           desktopEntryPath,
           renderUrlHandlerDesktopEntry({
             displayName: resolveDesktopAppBranding({
+              appId: roundTable ? "round-table-t3" : undefined,
               isDevelopment: linux.isDevelopment,
               appVersion: Electron.app.getVersion(),
             }).displayName,

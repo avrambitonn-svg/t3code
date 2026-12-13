@@ -13,7 +13,11 @@ try {
       process.platform === "linux"
         ? process.env.XDG_CACHE_HOME || NodePath.join(NodeOS.homedir(), ".cache")
         : NodeOS.tmpdir();
-    const directory = NodePath.join(cacheRoot, "t3code", "compile-cache");
+    const appCache =
+      process.env.T3CODE_DESKTOP_APP_USER_MODEL_ID === "round-table-t3"
+        ? "round-table-t3"
+        : "t3code";
+    const directory = NodePath.join(cacheRoot, appCache, "compile-cache");
     const prepared =
       process.env.ELECTRON_RUN_AS_NODE === "1" &&
       enablePreparedServerCache(process.argv[1] ?? "", directory);

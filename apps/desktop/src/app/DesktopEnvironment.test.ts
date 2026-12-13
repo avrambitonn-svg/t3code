@@ -38,6 +38,23 @@ const makeEnvironment = (
 ) => DesktopEnvironment.DesktopEnvironment.pipe(Effect.provide(layerEnvironment(overrides, env)));
 
 describe("DesktopEnvironment", () => {
+  it.effect("keeps the Round Table profile and desktop entry separate from T3 Code", () =>
+    Effect.gen(function* () {
+      const env = { T3CODE_HOME: "/stable", XDG_CONFIG_HOME: "/config", XDG_DATA_HOME: "/data" };
+      const stable = yield* makeEnvironment(
+        { platform: "linux" },
+        { ...env, T3CODE_DESKTOP_APP_USER_MODEL_ID: "round-table-t3" },
+      );
+      assert.equal(stable.appDataDirectory, "/stable");
+      assert.equal(stable.linuxApplicationsDir, "/stable/applications");
+      assert.equal(stable.linuxDesktopEntryName, "round-table-t3.desktop");
+      assert.equal(stable.branding.baseName, "Round Table");
+      const standard = yield* makeEnvironment({ platform: "linux" }, env);
+      assert.equal(standard.appDataDirectory, "/config");
+      assert.equal(standard.linuxApplicationsDir, "/data/applications");
+      assert.equal(standard.linuxDesktopEntryName, "com.t3tools.T3Code.desktop");
+    }),
+  );
   it.effect("uses the packaged Windows server sidecar as the backend root", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment({
