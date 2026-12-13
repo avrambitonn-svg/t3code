@@ -22,7 +22,6 @@ import ChatMarkdown from "../ChatMarkdown";
 import { observeAssistantCitationCommentSource } from "../chat/AssistantCitationSource";
 import { quoteCitationToOpenSideChat, useOpenSideChats } from "../chat/openSideChats";
 import { Button } from "../ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 
 /** Keep the existing highlighter without letting a backtick run end the source block. */
@@ -56,6 +55,7 @@ export function ArtifactText({
   const sourceRef = useRef<HTMLDivElement>(null);
   const openSideChats = useOpenSideChats(threadRef);
   const [selection, setSelection] = useState<AssistantTextSelector | null>(null);
+  const [sideChatChooserOpen, setSideChatChooserOpen] = useState(false);
   const [missing, setMissing] = useState(false);
   const canReview = Boolean(version && composer);
   const canQuoteToSideChat = Boolean(version && openSideChats.length > 0);
@@ -76,8 +76,10 @@ export function ArtifactText({
       else if (
         !viewport.parentElement?.contains(doc.activeElement) ||
         viewport.contains(doc.activeElement)
-      )
+      ) {
+        setSideChatChooserOpen(false);
         setSelection(null);
+      }
     };
     doc.addEventListener("selectionchange", read);
     return () => doc.removeEventListener("selectionchange", read);
@@ -134,6 +136,7 @@ export function ArtifactText({
       artifact: { fence, digest, view },
     });
     viewportRef.current?.ownerDocument.getSelection()?.removeAllRanges();
+    setSideChatChooserOpen(false);
     setSelection(null);
   }
 
@@ -196,37 +199,57 @@ export function ArtifactText({
                     <T>Quote to side chat</T>
                   </Button>
                 ) : (
-                  <Menu>
-                    <MenuTrigger
-                      render={
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          data-artifact-quote-to-side-chat
-                          onMouseDown={(event) => event.preventDefault()}
-                        />
+                  <div
+                    className="relative"
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape" && sideChatChooserOpen) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setSideChatChooserOpen(false);
                       }
+                    }}
+                  >
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      data-artifact-quote-to-side-chat
+                      aria-expanded={sideChatChooserOpen}
+                      aria-haspopup="menu"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => setSideChatChooserOpen((open) => !open)}
                     >
                       <MessagesSquareIcon className="size-3.5" />
                       <T>Quote to side chat</T>
                       <ChevronDownIcon className="size-3" />
-                    </MenuTrigger>
-                    <MenuPopup align="end">
-                      {openSideChats.map((target) => (
-                        <MenuItem
-                          key={target.threadId}
-                          data-quote-side-chat-option={target.threadId}
-                          onClick={() => quoteToSideChat(target.threadId)}
-                        >
-                          <MessagesSquareIcon className="size-3.5 shrink-0" />
-                          <span dir="auto" className="max-w-56 truncate">
-                            {target.title || gt`Side chat`}
-                          </span>
-                        </MenuItem>
-                      ))}
-                    </MenuPopup>
-                  </Menu>
+                    </Button>
+                    {sideChatChooserOpen ? (
+                      <div
+                        role="menu"
+                        aria-label={gt`Choose side chat`}
+                        onMouseDown={(event) => event.preventDefault()}
+                        className="absolute end-0 bottom-full z-20 mb-1 flex min-w-44 flex-col gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+                      >
+                        {openSideChats.map((target) => (
+                          <Button
+                            key={target.threadId}
+                            type="button"
+                            role="menuitem"
+                            size="xs"
+                            variant="ghost"
+                            data-quote-side-chat-option={target.threadId}
+                            className="justify-start text-start"
+                            onClick={() => quoteToSideChat(target.threadId)}
+                          >
+                            <MessagesSquareIcon className="size-3.5 shrink-0" />
+                            <span dir="auto" className="max-w-56 truncate">
+                              {target.title || gt`Side chat`}
+                            </span>
+                          </Button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
                 )
               ) : null}
               {canReview ? (
