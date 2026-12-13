@@ -1,4 +1,5 @@
 import { Children, isValidElement, type ReactNode } from "react";
+import { extractArtifactFenceId } from "@t3tools/shared/artifacts";
 import type { Element } from "hast";
 
 import type { DiffThemeName } from "../../lib/diffRendering";
@@ -19,6 +20,11 @@ export function highlighterLanguageOf(language: string): string {
 const FENCE_TITLE_ATTR_REGEX =
   /(?:^|\s)(?:title|file(?:name)?)=(?:"([^"]+)"|'([^']+)'|([^\s"']\S*))/i;
 const FENCE_FILENAME_TOKEN_REGEX = /^[\w@][\w@./-]*\.[A-Za-z0-9]+$/;
+
+export function extractFenceId(meta: string | undefined): string | null {
+  if (!meta) return null;
+  return extractArtifactFenceId(meta);
+}
 
 export function extractFenceTitle(meta: string | undefined): string | null {
   if (!meta) return null;

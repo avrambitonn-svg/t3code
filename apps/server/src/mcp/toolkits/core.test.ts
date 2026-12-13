@@ -8,6 +8,7 @@ import {
   ChatImageAttachment,
   CommandId,
   EnvironmentId,
+  MessageId,
   NodeId,
   OrchestratorMcpThreadReadResult,
   ProviderDriverKind,
@@ -16,8 +17,10 @@ import {
   ThreadId,
   TurnItemId,
   type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2Run,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
+import { extractArtifacts, workingArtifactRef } from "@t3tools/shared/artifacts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as Effect from "effect/Effect";
@@ -43,6 +46,12 @@ import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
+import {
+  findThreadArtifact,
+  formatWorkingArtifactContext,
+  loadThreadArtifacts,
+  sliceArtifactCode,
+} from "../../orchestration-v2/threadArtifacts.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
@@ -1124,4 +1133,554 @@ it.effect("only the caller that prepared a pending upload can discard it", () =>
       ),
     ),
   ),
+);
+
+it.effect(
+  "t3_artifact_read lists and reads artifact versions and formats working artifact context",
+  () => {
+    const threadId = ThreadId.make("artifact-thread");
+    const shell = McpToolAccessTestkit.liveThreadShell(threadId);
+    const v1MessageId = MessageId.make("msg-v1");
+    const v2MessageId = MessageId.make("msg-v2");
+    const multiMessageId = MessageId.make("msg-multi");
+    const answerMessageId = MessageId.make("msg-answer");
+    const v1RunId = RunId.make("run-v1");
+    const v2RunId = RunId.make("run-v2");
+    const v1Text = [
+      "First draft:",
+      "```html",
+      "<!doctype html><html><head><title>Model Picker</title></head><body><h1>v1</h1></body></html>",
+      "```",
+    ].join("\n");
+    const v2Text = [
+      "Second draft:",
+      "```html",
+      "<!doctype html><html><head><title>Model Picker</title></head><body><h1>v2</h1></body></html>",
+      "```",
+    ].join("\n");
+    const multiText = [
+      "Two blocks:",
+      "```html",
+      "<!doctype html><html><head><title>Bravo</title></head><body>bravo</body></html>",
+      "```",
+      "```html",
+      "<!doctype html><html><head><title>Model Picker</title></head><body><h1>v3</h1></body></html>",
+      "```",
+    ].join("\n");
+    const answerText = "# Standalone Notes\n\nOpened as a document without pinning.";
+    const [firstArtifact] = extractArtifacts([{ id: v1MessageId, text: v1Text }]);
+    const workingArtifact = workingArtifactRef(firstArtifact!.versions[0]!)!;
+    const items: ReadonlyArray<OrchestrationV2ProjectedTurnItem> = [
+      {
+        position: 0,
+        visibility: "local",
+        sourceThreadId: threadId,
+        sourceItemId: TurnItemId.make("item-v1"),
+        item: {
+          id: TurnItemId.make("item-v1"),
+          threadId,
+          runId: v1RunId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 0,
+          status: "completed",
+          title: null,
+          startedAt: shell.createdAt,
+          completedAt: shell.updatedAt,
+          updatedAt: shell.updatedAt,
+          type: "assistant_message",
+          messageId: v1MessageId,
+          text: v1Text,
+          streaming: false,
+        },
+      },
+      {
+        position: 1,
+        visibility: "local",
+        sourceThreadId: threadId,
+        sourceItemId: TurnItemId.make("item-v2"),
+        item: {
+          id: TurnItemId.make("item-v2"),
+          threadId,
+          runId: v2RunId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: null,
+          startedAt: shell.createdAt,
+          completedAt: shell.updatedAt,
+          updatedAt: shell.updatedAt,
+          type: "assistant_message",
+          messageId: v2MessageId,
+          text: v2Text,
+          streaming: false,
+        },
+      },
+      {
+        position: 2,
+        visibility: "local",
+        sourceThreadId: threadId,
+        sourceItemId: TurnItemId.make("item-multi"),
+        item: {
+          id: TurnItemId.make("item-multi"),
+          threadId,
+          runId: v2RunId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 2,
+          status: "completed",
+          title: null,
+          startedAt: shell.createdAt,
+          completedAt: shell.updatedAt,
+          updatedAt: shell.updatedAt,
+          type: "assistant_message",
+          messageId: multiMessageId,
+          text: multiText,
+          streaming: false,
+        },
+      },
+      {
+        position: 3,
+        visibility: "local",
+        sourceThreadId: threadId,
+        sourceItemId: TurnItemId.make("item-answer"),
+        item: {
+          id: TurnItemId.make("item-answer"),
+          threadId,
+          runId: v1RunId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 3,
+          status: "completed",
+          title: null,
+          startedAt: shell.createdAt,
+          completedAt: shell.updatedAt,
+          updatedAt: shell.updatedAt,
+          type: "assistant_message",
+          messageId: answerMessageId,
+          text: answerText,
+          streaming: false,
+        },
+      },
+    ];
+    const runs: ReadonlyArray<OrchestrationV2Run> = [
+      {
+        id: v1RunId,
+        threadId,
+        ordinal: 1,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+        providerThreadId: null,
+        userMessageId: MessageId.make("user-1"),
+        rootNodeId: null,
+        activeAttemptId: null,
+        status: "completed",
+        requestedAt: shell.createdAt,
+        startedAt: shell.createdAt,
+        completedAt: shell.updatedAt,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+      {
+        id: v2RunId,
+        threadId,
+        ordinal: 2,
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-sonnet-4-6",
+        },
+        providerThreadId: null,
+        userMessageId: MessageId.make("user-2"),
+        rootNodeId: null,
+        activeAttemptId: null,
+        status: "completed",
+        requestedAt: shell.createdAt,
+        startedAt: shell.createdAt,
+        completedAt: shell.updatedAt,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+    ];
+    const baseProjection = McpToolAccessTestkit.idleThreadProjection(shell);
+    const projection = {
+      ...baseProjection,
+      thread: { ...baseProjection.thread, workingArtifact },
+    };
+    const threadsMock = {
+      getThreadShell: (id: ThreadId) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+      getProjectThreadRecords: () => Effect.succeed({ ...projection, runs }),
+      getThreadRecords: () => Effect.succeed({ ...projection, runs }),
+      getTimelinePage: () =>
+        Effect.succeed({ items, totalItems: items.length, hasMore: false, hasEarlier: false }),
+    };
+
+    return Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const scope = clientScope("full-access");
+      const call = (args: Record<string, unknown>) =>
+        server
+          .callTool({ name: "t3_artifact_read", arguments: { threadId, ...args } })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+
+      const listed = yield* call({ list: true });
+      expect(listed.isError).toBe(false);
+      expect(listed.structuredContent).toMatchObject({
+        threadId,
+        workingArtifact,
+        artifacts: [
+          {
+            key: "html:model picker",
+            kind: "html",
+            title: "Model Picker",
+            versionCount: 3,
+            latestVersion: 3,
+            workingVersion: 1,
+            versions: [
+              { version: 1, author: "codex/gpt-5", isWorking: true },
+              { version: 2, author: "claudeAgent/claude-sonnet-4-6", isWorking: false },
+              { version: 3, author: "claudeAgent/claude-sonnet-4-6", isWorking: false },
+            ],
+          },
+          {
+            key: "html:bravo",
+            kind: "html",
+            title: "Bravo",
+            versionCount: 1,
+            latestVersion: 1,
+            workingVersion: null,
+          },
+        ],
+      });
+
+      const working = yield* call({ working: true });
+      expect(working.isError).toBe(false);
+      expect(working.structuredContent).toMatchObject({
+        threadId,
+        artifact: {
+          version: 1,
+          versionCount: 3,
+          isWorking: true,
+          author: "codex/gpt-5",
+          truncated: false,
+          nextOffset: null,
+        },
+      });
+      expect((working.structuredContent as { artifact: { code: string } }).artifact.code).toContain(
+        "<h1>v1</h1>",
+      );
+
+      const v2 = yield* call({ title: "Model Picker", version: 2, offset: 0, maxChars: 24 });
+      expect(v2.isError).toBe(false);
+      expect(v2.structuredContent).toMatchObject({
+        artifact: {
+          version: 2,
+          isWorking: false,
+          author: "claudeAgent/claude-sonnet-4-6",
+          truncated: true,
+          nextOffset: 24,
+        },
+      });
+
+      const outOfRange = yield* call({ title: "Model Picker", version: 9 });
+      expect(declaredFailure(outOfRange)).toMatchObject({ code: "invalid_request" });
+
+      const byOrigin = yield* call({ messageId: v2MessageId });
+      expect(byOrigin.isError).toBe(false);
+      expect(byOrigin.structuredContent).toMatchObject({
+        artifact: {
+          version: 2,
+          messageId: v2MessageId,
+          author: "claudeAgent/claude-sonnet-4-6",
+        },
+      });
+
+      // Multiple artifacts in one message: require `fence` and list candidates in source order.
+      const ambiguous = yield* call({ messageId: multiMessageId });
+      const ambiguousFailure = declaredFailure(ambiguous) as { code: string; message: string };
+      expect(ambiguousFailure.code).toBe("invalid_request");
+      expect(ambiguousFailure.message.indexOf("html:bravo")).toBeLessThan(
+        ambiguousFailure.message.indexOf("html:model picker"),
+      );
+      const exactBravo = yield* call({
+        messageId: multiMessageId,
+        fence: multiText.indexOf("```html"),
+      });
+      expect(exactBravo.isError).toBe(false);
+      expect(exactBravo.structuredContent).toMatchObject({
+        artifact: {
+          key: "html:bravo",
+          messageId: multiMessageId,
+        },
+      });
+      // `key` also disambiguates a multi-artifact message, matching the error message's hint.
+      const bravoByKey = yield* call({
+        messageId: multiMessageId,
+        key: "html:bravo",
+      });
+      expect(bravoByKey.isError).toBe(false);
+      expect(bravoByKey.structuredContent).toMatchObject({
+        artifact: {
+          key: "html:bravo",
+          messageId: multiMessageId,
+        },
+      });
+
+      // An unpinned assistant reply opened as a document (`fence: null`) stays readable by citation.
+      const unpinnedAnswer = yield* call({ messageId: answerMessageId, fence: null });
+      expect(unpinnedAnswer.isError).toBe(false);
+      expect(unpinnedAnswer.structuredContent).toMatchObject({
+        artifact: {
+          key: "answer:standalone notes",
+          kind: "markdown",
+          fence: null,
+          isWorking: false,
+          code: answerText,
+        },
+      });
+
+      let timelineCallsForWorking = 0;
+      const directReader = {
+        getThreadRecords: () =>
+          Effect.succeed({
+            thread: projection.thread,
+            messages: [
+              {
+                id: v1MessageId,
+                threadId,
+                runId: v1RunId,
+                nodeId: null,
+                role: "assistant" as const,
+                text: v1Text,
+                createdBy: "agent" as const,
+                creationSource: "provider" as const,
+                createdAt: shell.createdAt,
+                updatedAt: shell.updatedAt,
+              },
+            ],
+            runs,
+          }),
+        getTimelinePage: () => {
+          timelineCallsForWorking += 1;
+          return Effect.succeed({
+            items,
+            totalItems: items.length,
+            hasMore: false,
+            hasEarlier: false,
+          });
+        },
+      };
+      const fullContext = yield* formatWorkingArtifactContext(directReader, projection.thread);
+      expect(timelineCallsForWorking).toBe(0);
+      expect(fullContext).toContain("Pinned working artifact for this thread");
+      expect(fullContext).toContain("Author: codex/gpt-5");
+      expect(fullContext).toContain("<h1>v1</h1>");
+
+      const repeatContext = yield* formatWorkingArtifactContext(directReader, projection.thread, {
+        includeCode: false,
+      });
+      expect(repeatContext).toContain("Pinned working artifact unchanged");
+      expect(repeatContext).not.toContain("<h1>v1</h1>");
+
+      // An artifact that started title-keyed and later gained `id=second` stays findable by `html:id:second`.
+      const promoted = extractArtifacts([
+        {
+          id: MessageId.make("p1"),
+          text: '```html title="Dashboard"\n<html><body>1</body></html>\n```',
+        },
+        {
+          id: MessageId.make("p2"),
+          text: '```html title="Dashboard" id=second\n<html><body>2</body></html>\n```',
+        },
+        {
+          id: MessageId.make("p3"),
+          text: '```html title="New Title" id=second\n<html><body>3</body></html>\n```',
+        },
+      ]);
+      expect(promoted).toHaveLength(1);
+      expect(findThreadArtifact(promoted, { key: "html:id:second" })).toMatchObject({
+        status: "found",
+        artifact: { key: "html:dashboard" },
+      });
+
+      // A direct-lookup key from a typo'd later title ("html:dashboad") still finds "html:dashboard".
+      const typoVersions = extractArtifacts([
+        {
+          id: MessageId.make("d1"),
+          text: '```html title="Dashboard"\n<html><body>1</body></html>\n```',
+        },
+        {
+          id: MessageId.make("d2"),
+          text: '```html title="Dashboad"\n<html><body>2</body></html>\n```',
+        },
+      ]);
+      expect(findThreadArtifact(typoVersions, { key: "html:dashboad" })).toMatchObject({
+        status: "found",
+        artifact: { key: "html:dashboard" },
+      });
+
+      // Ambiguous title lookup never picks an arbitrary first artifact regardless of message order.
+      const dual = extractArtifacts([
+        {
+          id: MessageId.make("l1"),
+          text: '```html title="Dashboard" id=left\n<html><body>L</body></html>\n```',
+        },
+        {
+          id: MessageId.make("r1"),
+          text: '```html title="Dashboard" id=right\n<html><body>R</body></html>\n```',
+        },
+      ]);
+      expect(findThreadArtifact(dual, { title: "Dashboard" })).toMatchObject({
+        status: "ambiguous",
+      });
+
+      // Slicing a surrogate-pair emoji with maxChars=1 still makes forward progress.
+      expect(sliceArtifactCode("😀a", 0, 1)).toEqual({
+        code: "😀",
+        codeLength: 3,
+        truncated: true,
+        nextOffset: 2,
+      });
+      expect(sliceArtifactCode("😀a", 2, 1)).toEqual({
+        code: "a",
+        codeLength: 3,
+        truncated: false,
+        nextOffset: null,
+      });
+
+      // Long threads (>10,000 items) scan completely so version numbering stays exact across all versions.
+      const reportV1Id = MessageId.make("report-v1");
+      const reportV2Id = MessageId.make("report-v2");
+      const reportV3Id = MessageId.make("report-v3");
+      const reportText = (n: number) =>
+        `\`\`\`html title="Report"\n<!doctype html><html><body>v${n}</body></html>\n\`\`\``;
+      const reportV3Ref = workingArtifactRef(
+        extractArtifacts([{ id: reportV3Id, text: reportText(3) }])[0]!.versions[0]!,
+      )!;
+      const makeLongThreadReader = () => {
+        let pages = 0;
+        return {
+          getPages: () => pages,
+          reader: {
+            getTimelinePage: (_id: ThreadId, opts: { readonly afterPosition?: number }) => {
+              pages += 1;
+              return Effect.succeed({
+                items: Array.from({ length: 200 }, (_, i) => {
+                  const position = (opts.afterPosition ?? -1) + 1 + i;
+                  const match =
+                    position === 0
+                      ? { id: reportV1Id, text: reportText(1) }
+                      : position === 10_000
+                        ? { id: reportV2Id, text: reportText(2) }
+                        : position === 10_001
+                          ? { id: reportV3Id, text: reportText(3) }
+                          : null;
+                  return {
+                    position,
+                    visibility: "local" as const,
+                    sourceThreadId: threadId,
+                    sourceItemId: TurnItemId.make(`u-${pages}-${i}`),
+                    item: {
+                      id: TurnItemId.make(`u-${pages}-${i}`),
+                      threadId,
+                      runId: null,
+                      nodeId: null,
+                      providerThreadId: null,
+                      providerTurnId: null,
+                      nativeItemRef: null,
+                      parentItemId: null,
+                      ordinal: i,
+                      status: "completed" as const,
+                      title: null,
+                      startedAt: shell.createdAt,
+                      completedAt: shell.updatedAt,
+                      updatedAt: shell.updatedAt,
+                      type: "assistant_message" as const,
+                      messageId: match?.id ?? MessageId.make(`u-${pages}-${i}`),
+                      text: match?.text ?? "filler",
+                      streaming: false,
+                    },
+                  };
+                }),
+                totalItems: 10_200,
+                hasMore: pages < 51,
+                hasEarlier: false,
+              });
+            },
+            getThreadRecords: () =>
+              Effect.succeed({
+                thread: { ...projection.thread, workingArtifact: reportV3Ref },
+                messages: [
+                  {
+                    id: reportV3Id,
+                    role: "assistant" as const,
+                    text: reportText(3),
+                    runId: null,
+                  },
+                ],
+                runs: [],
+              }),
+          },
+        };
+      };
+
+      const fullLong = makeLongThreadReader();
+      const fullLongState = yield* loadThreadArtifacts(fullLong.reader, {
+        ...projection.thread,
+        workingArtifact: reportV3Ref,
+      });
+      expect(fullLong.getPages()).toBe(51);
+      expect(fullLongState.truncated).toBe(false);
+      expect(fullLongState.artifacts[0]?.versions.map((v) => v.origin?.messageId)).toEqual([
+        reportV1Id,
+        reportV2Id,
+        reportV3Id,
+      ]);
+      expect(fullLongState.working?.version).toBe(3);
+      expect(fullLongState.working?.versionCount).toBe(3);
+
+      // If a scan hits maxPages, direct working lookup never fabricates a false version number.
+      const cappedLong = makeLongThreadReader();
+      const cappedState = yield* loadThreadArtifacts(
+        cappedLong.reader,
+        {
+          ...projection.thread,
+          workingArtifact: reportV3Ref,
+        },
+        { maxPages: 50 },
+      );
+      expect(cappedLong.getPages()).toBe(50);
+      expect(cappedState.truncated).toBe(true);
+      expect(cappedState.artifacts[0]?.versions.map((v) => v.origin?.messageId)).toEqual([
+        reportV1Id,
+      ]);
+      expect(cappedState.working?.draft.code).toContain("v3");
+      expect(cappedState.working?.version).toBeNull();
+      expect(cappedState.working?.versionCount).toBeNull();
+    }).pipe(
+      Effect.provide(
+        layerThreadToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(NodeCrypto.layer),
+          Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)(threadsMock as never)),
+        ),
+      ),
+    );
+  },
 );

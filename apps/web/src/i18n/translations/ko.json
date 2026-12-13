@@ -22283,5 +22283,12 @@
   "a5bf6d614e082ff3": "다음 발언자부터 계속",
   "976c13a64a87e642": "발언 순서대로 에이전트를 선택하세요. 선택된 에이전트를 누르면 해당 에이전트의 모든 모델이 제외됩니다.",
   "d09725e8db555455": "단일",
-  "c7ebac087dde81b9": "토론"
+  "c7ebac087dde81b9": "토론",
+  "464e569924055168": "Read a thread artifact",
+  "b0a34b9b75c4b10b": "Cut off before closing the code block",
+  "016b147a4f05dcc1": "Incomplete",
+  "6d30f8e8c5b3699a": "Error",
+  "1d57ad97b299651b": "Quote to side chat",
+  "11dca084a8325e90": "Quote to side chat",
+  "59a70a328e9dd0c9": "Choose side chat"
 }

@@ -11,6 +11,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { answerDraft, extractArtifacts, withDraft } from "@t3tools/shared/artifacts";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
@@ -32,6 +33,14 @@ import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
+import {
+  DEFAULT_ARTIFACT_READ_MAX_CHARS,
+  findThreadArtifact,
+  loadThreadArtifacts,
+  sliceArtifactCode,
+  versionDigest,
+  versionIsWorking,
+} from "../../../orchestration-v2/threadArtifacts.ts";
 import { ThreadToolkit } from "./tools.ts";
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -568,6 +577,260 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         )
         .pipe(Effect.mapError(dispatchFailure));
       return { sequence: result.sequence };
+    }),
+  ),
+  t3_artifact_read: McpToolAccess.readsHistory((input) =>
+    Effect.gen(function* () {
+      const { threads, projection } = yield* readThread(input.threadId);
+      const state = yield* loadThreadArtifacts(threads, projection.thread).pipe(
+        Effect.mapError(unavailable),
+      );
+      const wantList =
+        input.list === true ||
+        (input.working !== true &&
+          input.messageId === undefined &&
+          input.key === undefined &&
+          input.title === undefined);
+      if (wantList) {
+        return {
+          threadId: projection.thread.id,
+          workingArtifact: state.workingArtifact,
+          ...(state.truncated ? { truncated: true } : {}),
+          artifacts: state.artifacts.map((artifact) => {
+            const versions = artifact.versions.map((entry, index) => ({
+              version: index + 1,
+              messageId: entry.origin?.messageId ?? null,
+              fence: entry.origin?.fence ?? null,
+              digest: versionDigest(entry),
+              author: entry.author ?? null,
+              lines: entry.code === "" ? 0 : entry.code.split("\n").length,
+              isWorking: versionIsWorking(entry, state.workingArtifact),
+            }));
+            const workingEntry = versions.find((entry) => entry.isWorking);
+            return {
+              key: artifact.key,
+              kind: artifact.kind,
+              title: artifact.title,
+              versionCount: versions.length,
+              latestVersion: versions.length,
+              workingVersion: workingEntry?.version ?? null,
+              versions,
+            };
+          }),
+        };
+      }
+      if (input.messageId !== undefined) {
+        if (input.fence === null) {
+          const message = state.messages.find((candidate) => candidate.id === input.messageId);
+          if (!message) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: `No assistant message found for ${input.messageId}.`,
+            });
+          }
+          const draft = answerDraft(message);
+          const { artifact, version } = withDraft(extractArtifacts(state.messages, draft), draft);
+          const entry = artifact.versions[version] ?? draft;
+          const sliced = sliceArtifactCode(
+            entry.code,
+            input.offset ?? 0,
+            input.maxChars ?? DEFAULT_ARTIFACT_READ_MAX_CHARS,
+          );
+          return {
+            threadId: projection.thread.id,
+            artifact: {
+              key: artifact.key,
+              kind: artifact.kind,
+              title: artifact.title,
+              language: entry.language,
+              version: version + 1,
+              versionCount: artifact.versions.length,
+              isWorking: versionIsWorking(entry, state.workingArtifact),
+              messageId: entry.origin?.messageId ?? null,
+              fence: entry.origin?.fence ?? null,
+              digest: versionDigest(entry),
+              author: entry.author ?? null,
+              ...sliced,
+            },
+          };
+        }
+        const matches: Array<{
+          readonly artifact: (typeof state.artifacts)[number];
+          readonly version: number;
+          readonly entry: (typeof state.artifacts)[number]["versions"][number];
+        }> = [];
+        for (const candidate of state.artifacts) {
+          for (let index = 0; index < candidate.versions.length; index++) {
+            const entry = candidate.versions[index]!;
+            if (
+              entry.origin?.messageId === input.messageId &&
+              (input.fence === undefined || entry.origin?.fence === input.fence)
+            ) {
+              matches.push({ artifact: candidate, version: index + 1, entry });
+            }
+          }
+        }
+        matches.sort(
+          (left, right) => (left.entry.origin?.fence ?? -1) - (right.entry.origin?.fence ?? -1),
+        );
+        // Honor optional `key`/`title` filters when disambiguating a multi-artifact message.
+        let filteredMatches = matches;
+        if (filteredMatches.length > 0 && (input.key !== undefined || input.title !== undefined)) {
+          const matchedArtifacts = Array.from(
+            new Set(filteredMatches.map((candidate) => candidate.artifact)),
+          );
+          const resolved = findThreadArtifact(matchedArtifacts, {
+            key: input.key,
+            title: input.title,
+          });
+          if (resolved.status === "found") {
+            filteredMatches = filteredMatches.filter(
+              (candidate) => candidate.artifact === resolved.artifact,
+            );
+          } else if (resolved.status === "not_found") {
+            filteredMatches = [];
+          }
+        }
+        if (filteredMatches.length === 0) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: `No artifact version found for message ${input.messageId}${
+              input.fence === undefined ? "" : ` (fence ${input.fence})`
+            }.`,
+          });
+        }
+        if (filteredMatches.length > 1) {
+          const choices = filteredMatches
+            .map(
+              (candidate) =>
+                `${candidate.artifact.key} ("${candidate.artifact.title}", fence=${candidate.entry.origin?.fence ?? "answer"})`,
+            )
+            .join(", ");
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: `Multiple artifacts found in message ${input.messageId}. Pass fence (or key) to choose one: ${choices}.`,
+          });
+        }
+        const matched = filteredMatches[0]!;
+        const sliced = sliceArtifactCode(
+          matched.entry.code,
+          input.offset ?? 0,
+          input.maxChars ?? DEFAULT_ARTIFACT_READ_MAX_CHARS,
+        );
+        return {
+          threadId: projection.thread.id,
+          artifact: {
+            key: matched.artifact.key,
+            kind: matched.artifact.kind,
+            title: matched.artifact.title,
+            language: matched.entry.language,
+            version: matched.version,
+            versionCount: matched.artifact.versions.length,
+            isWorking: versionIsWorking(matched.entry, state.workingArtifact),
+            messageId: matched.entry.origin?.messageId ?? null,
+            fence: matched.entry.origin?.fence ?? null,
+            digest: versionDigest(matched.entry),
+            author: matched.entry.author ?? null,
+            ...sliced,
+          },
+        };
+      }
+      let artifact: (typeof state.artifacts)[number] | null = null;
+      if (input.working === true) {
+        if (state.working && state.working.artifact === null) {
+          if (input.version !== undefined) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message:
+                "Cannot resolve a specific version number because thread history exceeded the scan limit.",
+            });
+          }
+          const draft = state.working.draft;
+          const sliced = sliceArtifactCode(
+            draft.code,
+            input.offset ?? 0,
+            input.maxChars ?? DEFAULT_ARTIFACT_READ_MAX_CHARS,
+          );
+          return {
+            threadId: projection.thread.id,
+            artifact: {
+              key: state.working.key,
+              kind: draft.kind,
+              title: draft.title,
+              language: draft.language,
+              version: null,
+              versionCount: null,
+              isWorking: true,
+              messageId: draft.origin?.messageId ?? null,
+              fence: draft.origin?.fence ?? null,
+              digest: versionDigest(draft),
+              author: draft.author ?? null,
+              ...sliced,
+            },
+          };
+        }
+        artifact = state.working?.artifact ?? null;
+      } else {
+        const lookup = findThreadArtifact(state.artifacts, { key: input.key, title: input.title });
+        if (lookup.status === "ambiguous") {
+          const choices = lookup.candidates
+            .map((item) => `${item.key} ("${item.title}")`)
+            .join(", ");
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: `Multiple artifacts match. Pass key to choose one: ${choices}.`,
+          });
+        }
+        artifact = lookup.status === "found" ? lookup.artifact : null;
+      }
+      if (!artifact) {
+        const available = state.artifacts.map((item) => `${item.key} ("${item.title}")`).join(", ");
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            input.working === true
+              ? "This thread has no pinned working artifact."
+              : available
+                ? `Artifact not found. Available in this thread: ${available}.`
+                : "This thread has no artifacts.",
+        });
+      }
+      const requestedVersion =
+        input.version ??
+        (input.working === true &&
+        state.working?.artifact?.key === artifact.key &&
+        state.working.version !== null
+          ? state.working.version
+          : artifact.versions.length);
+      const entry = artifact.versions[requestedVersion - 1];
+      if (!entry) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: `Version ${requestedVersion} out of range for "${artifact.title}" (1..${artifact.versions.length}).`,
+        });
+      }
+      const sliced = sliceArtifactCode(
+        entry.code,
+        input.offset ?? 0,
+        input.maxChars ?? DEFAULT_ARTIFACT_READ_MAX_CHARS,
+      );
+      return {
+        threadId: projection.thread.id,
+        artifact: {
+          key: artifact.key,
+          kind: artifact.kind,
+          title: artifact.title,
+          language: entry.language,
+          version: requestedVersion,
+          versionCount: artifact.versions.length,
+          isWorking: versionIsWorking(entry, state.workingArtifact),
+          messageId: entry.origin?.messageId ?? null,
+          fence: entry.origin?.fence ?? null,
+          digest: versionDigest(entry),
+          author: entry.author ?? null,
+          ...sliced,
+        },
+      };
     }),
   ),
 });

@@ -25131,5 +25131,12 @@
   "a5bf6d614e082ff3": "Kontynuuj od następnego uczestnika",
   "976c13a64a87e642": "Wybierz agentów w kolejności wypowiedzi. Kliknięcie zaznaczonego agenta usuwa wszystkie jego modele.",
   "d09725e8db555455": "Pojedynczo",
-  "c7ebac087dde81b9": "Dyskusja"
+  "c7ebac087dde81b9": "Dyskusja",
+  "464e569924055168": "Read a thread artifact",
+  "b0a34b9b75c4b10b": "Cut off before closing the code block",
+  "016b147a4f05dcc1": "Incomplete",
+  "6d30f8e8c5b3699a": "Error",
+  "1d57ad97b299651b": "Quote to side chat",
+  "11dca084a8325e90": "Quote to side chat",
+  "59a70a328e9dd0c9": "Choose side chat"
 }

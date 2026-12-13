@@ -366,6 +366,7 @@ import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
 import { useSideChat } from "./chat/useSideChat";
+import { quoteCitationToOpenSideChat, useOpenSideChats } from "./chat/openSideChats";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
 import { useRemoteOpenState } from "~/remoteOpen";
@@ -3429,6 +3430,15 @@ export default function ChatView(props: ChatViewProps) {
   const askInSideChatStable = useStableCallback((citation: AssistantCitation) =>
     sideChat.openDraft(formatAssistantCitationForComposer(citation)),
   );
+  const openSideChats = useOpenSideChats(
+    sideChatsOffered && isServerThread ? activeThreadRef : null,
+  );
+  const quoteToSideChatStable = useStableCallback(
+    (citation: AssistantCitation, targetThreadId: ThreadId) =>
+      activeThreadRef
+        ? quoteCitationToOpenSideChat(activeThreadRef, targetThreadId, citation)
+        : false,
+  );
   const openSurfaceInMainView = useOpenSurfaceInMainView(activeThreadRef);
   const sendSideChatStable = useStableCallback(sideChat.open);
   const { onConfirmRevertStable, onForkFromRunStable, onRevertTimelineTurnStable } =
@@ -4146,6 +4156,12 @@ export default function ChatView(props: ChatViewProps) {
                   getShortcutContext={getShortcutContextStable}
                   {...(sideChat.available && sideChatDisabledReason === null
                     ? { onAskAssistantTextInSideChat: askInSideChatStable }
+                    : {})}
+                  {...(openSideChats.length > 0
+                    ? {
+                        openSideChats,
+                        onQuoteAssistantTextToSideChat: quoteToSideChatStable,
+                      }
                     : {})}
                   onReplyToResponse={replyToResponseStable}
                   {...(activeProject && !runsOutsideHostCheckout

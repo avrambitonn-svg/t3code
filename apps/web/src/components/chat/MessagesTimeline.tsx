@@ -93,6 +93,7 @@ import {
   rememberTimelinePosition,
 } from "./timelineScrollAnchoring";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
+import type { OpenSideChatTarget } from "./openSideChats";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import type { ShortcutMatchContext } from "~/keybindings";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
@@ -268,6 +269,11 @@ interface MessagesTimelineProps {
   ) => boolean;
   getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
+  openSideChats?: ReadonlyArray<OpenSideChatTarget>;
+  onQuoteAssistantTextToSideChat?: (
+    citation: AssistantCitation,
+    targetThreadId: ThreadId,
+  ) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */
@@ -408,6 +414,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onCiteAssistantText,
   getShortcutContext,
   onAskAssistantTextInSideChat,
+  openSideChats,
+  onQuoteAssistantTextToSideChat,
   onReplyToResponse,
   isWorking,
   syncing = false,
@@ -1837,7 +1845,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
             // Scopes the find ::highlight rules in index.css to a timeline that is searching.
             data-thread-find-highlights={findActive ? "" : undefined}
           >
-            {(onCiteAssistantText || onAskAssistantTextInSideChat || readFromHere) &&
+            {(onCiteAssistantText ||
+              onAskAssistantTextInSideChat ||
+              onQuoteAssistantTextToSideChat ||
+              readFromHere) &&
             citationThreadRef ? (
               <AssistantSelectionToolbar
                 viewport={timelineViewportElement}
@@ -1846,6 +1857,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 {...(getShortcutContext ? { getShortcutContext } : {})}
                 {...(onAskAssistantTextInSideChat
                   ? { onAskInSideChat: onAskAssistantTextInSideChat }
+                  : {})}
+                {...(openSideChats ? { openSideChats } : {})}
+                {...(onQuoteAssistantTextToSideChat
+                  ? { onQuoteToSideChat: onQuoteAssistantTextToSideChat }
                   : {})}
                 {...(readFromHere ? { readFromHere } : {})}
               />

@@ -1,11 +1,19 @@
 import { MessageId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import { extractFenceId } from "../components/chat/MarkdownCodeBlock.logic";
+import {
+  ARTIFACT_PREVIEW_ERROR_MESSAGE_TYPE,
+  parseArtifactPreviewErrorMessage,
+} from "./artifactPreview";
+import { artifactVersionErrorKey, useArtifactStore } from "./artifactStore";
 import {
   answerDraft,
   artifactFileName,
   artifactFromFence,
   extractArtifacts,
+  hasUnclosedCodeFence,
   resolveWorkingArtifact,
+  unclosedCodeFence,
   withDraft,
   workingArtifactRef,
 } from "./artifacts";
@@ -59,5 +67,232 @@ describe("working versions", () => {
     const artifacts = extractArtifacts([reply], answer);
     expect(artifacts.map((artifact) => artifact.key)).toEqual(["markdown:notes", "answer:notes"]);
     expect(resolveWorkingArtifact([reply], workingArtifactRef(answer)!)).toEqual(answer);
+  });
+});
+
+describe("unclosed code fences", () => {
+  it("detects messages cut off mid-code block and ignores closed or inline fences", () => {
+    expect(hasUnclosedCodeFence("Intro\n```html\n<div>cut off")).toBe(true);
+    expect(unclosedCodeFence('Intro\n~~~html title="Picker"\n<div>cut off')).toEqual({
+      language: "html",
+      title: "Picker",
+      fenceStart: 6,
+    });
+    expect(hasUnclosedCodeFence("Intro\n```html\n<div>done</div>\n```")).toBe(false);
+    expect(hasUnclosedCodeFence("Inline ```code``` stays prose")).toBe(false);
+    expect(hasUnclosedCodeFence("````md\n```html\n<div>nested</div>\n```\nstill open")).toBe(true);
+    expect(hasUnclosedCodeFence("````md\n```html\n<div>nested</div>\n```\n````")).toBe(false);
+  });
+});
+
+describe("preview error reporting", () => {
+  it("accepts only error messages carrying the matching frame token and tracks errors per version", () => {
+    expect(
+      parseArtifactPreviewErrorMessage(
+        { type: ARTIFACT_PREVIEW_ERROR_MESSAGE_TYPE, token: "tok-1", message: "ReferenceError: x" },
+        "tok-1",
+      ),
+    ).toBe("ReferenceError: x");
+    expect(
+      parseArtifactPreviewErrorMessage(
+        { type: ARTIFACT_PREVIEW_ERROR_MESSAGE_TYPE, token: "tok-2", message: "ReferenceError: x" },
+        "tok-1",
+      ),
+    ).toBeNull();
+    expect(
+      parseArtifactPreviewErrorMessage({ type: "other", token: "tok-1", message: "err" }, "tok-1"),
+    ).toBeNull();
+
+    const v1 = artifactFromFence("html", "<!doctype html><html><body>v1</body></html>", "Demo")!;
+    const v2 = artifactFromFence("html", "<!doctype html><html><body>v2</body></html>", "Demo")!;
+    const k1 = artifactVersionErrorKey("env:thread", v1);
+    const k2 = artifactVersionErrorKey("env:thread", v2);
+    expect(k1).not.toBe(k2);
+    useArtifactStore.getState().setError(k1, "TypeError: boom");
+    expect(useArtifactStore.getState().errors[k1]).toBe("TypeError: boom");
+    expect(useArtifactStore.getState().errors[k2]).toBeUndefined();
+    useArtifactStore.getState().setError(k1, null);
+    expect(useArtifactStore.getState().errors[k1]).toBeUndefined();
+  });
+});
+
+describe("stable artifact identity", () => {
+  it("groups versions across separator, case, version suffix, and minor title edits", () => {
+    const history = [
+      message(
+        "m1",
+        "```html\n<!doctype html><html><head><title>Round Table · בורר מודלים</title></head><body>v1</body></html>\n```",
+      ),
+      message(
+        "m2",
+        "```html\n<!doctype html><html><head><title>Round Table - בורר מודלים (v2)</title></head><body>v2</body></html>\n```",
+      ),
+      message(
+        "m3",
+        "```html\n<!doctype html><html><head><title>Round Table — בורר המודלים · גרסה 3</title></head><body>v3</body></html>\n```",
+      ),
+    ];
+    const artifacts = extractArtifacts(history);
+    expect(artifacts).toHaveLength(1);
+    expect(artifacts[0]!.versions).toHaveLength(3);
+    expect(artifacts[0]!.key).toBe("html:round table בורר מודלים");
+    // Clicking the v3 card resolves inside the same artifact rather than creating a duplicate.
+    const v3CardDraft = artifactFromFence(
+      "html",
+      "<!doctype html><html><head><title>Round Table — בורר המודלים · גרסה 3</title></head><body>v3</body></html>",
+      null,
+    )!;
+    const opened = withDraft(artifacts, v3CardDraft);
+    expect(opened.artifacts).toHaveLength(1);
+    expect(opened.version).toBe(2);
+  });
+
+  it("keeps distinct numbered artifacts separate while honoring explicit artifact ids across renames", () => {
+    const numbered = extractArtifacts([
+      message(
+        "n1",
+        "```html\n<!doctype html><html><head><title>Chart 1</title></head><body>a</body></html>\n```",
+      ),
+      message(
+        "n2",
+        "```html\n<!doctype html><html><head><title>Chart 2</title></head><body>b</body></html>\n```",
+      ),
+    ]);
+    expect(numbered).toHaveLength(2);
+
+    const renamed = extractArtifacts([
+      message(
+        "r1",
+        '```html id="model-picker"\n<!doctype html><html><head><title>Old Picker</title></head><body>v1</body></html>\n```',
+      ),
+      message(
+        "r2",
+        '```html\n<!doctype html><html><head><meta name="artifact-id" content="model-picker"><title>Completely Renamed Selector</title></head><body>v2</body></html>\n```',
+      ),
+    ]);
+    expect(renamed).toHaveLength(1);
+    expect(renamed[0]!.key).toBe("html:id:model-picker");
+    expect(renamed[0]!.title).toBe("Completely Renamed Selector");
+    expect(renamed[0]!.versions).toHaveLength(2);
+
+    const transitioned = extractArtifacts([
+      message(
+        "t1",
+        "```html\n<!doctype html><html><head><title>Model Picker</title></head><body>v1</body></html>\n```",
+      ),
+      message(
+        "t2",
+        '```html id="picker"\n<!doctype html><html><head><title>Model Picker</title></head><body>v2</body></html>\n```',
+      ),
+      message(
+        "t3",
+        '```html id="picker"\n<!doctype html><html><head><title>Brand New Name</title></head><body>v3</body></html>\n```',
+      ),
+      message(
+        "t4",
+        "```html\n<!doctype html><html><head><title>Brand New Name</title></head><body>v4</body></html>\n```",
+      ),
+      message(
+        "t5",
+        '```html id="other-widget"\n<!doctype html><html><head><title>Brand New Name</title></head><body>other</body></html>\n```',
+      ),
+    ]);
+    expect(transitioned).toHaveLength(2);
+    expect(transitioned[0]!.versions).toHaveLength(4);
+    expect(transitioned[1]!.key).toBe("html:id:other-widget");
+
+    // When two explicit-id siblings share a title, an un-id'd block must not guess one of them.
+    const ambiguous = extractArtifacts([
+      message(
+        "a1",
+        '```html id="left"\n<!doctype html><html><head><title>Dashboard</title></head><body>L</body></html>\n```',
+      ),
+      message(
+        "a2",
+        '```html id="right"\n<!doctype html><html><head><title>Dashboard</title></head><body>R</body></html>\n```',
+      ),
+      message(
+        "a3",
+        "```html\n<!doctype html><html><head><title>Dashboard</title></head><body>?</body></html>\n```",
+      ),
+    ]);
+    expect(ambiguous.map((item) => [item.key, item.versions.length])).toEqual([
+      ["html:id:left", 1],
+      ["html:id:right", 1],
+      ["html:dashboard", 1],
+    ]);
+
+    // Spaces around `id = ...` parse identically in markdown fence metadata and shared extraction.
+    expect(extractFenceId('id = "spaced-id" title="Demo"')).toBe("spaced-id");
+    expect(extractFenceId("id = bare-id")).toBe("bare-id");
+
+    // Distinct short distinguishing labels like "Option A" vs "Option B" must not merge.
+    const options = extractArtifacts([
+      message(
+        "o1",
+        "```html\n<!doctype html><html><head><title>Option A</title></head><body>a</body></html>\n```",
+      ),
+      message(
+        "o2",
+        "```html\n<!doctype html><html><head><title>Option B</title></head><body>b</body></html>\n```",
+      ),
+    ]);
+    expect(options).toHaveLength(2);
+
+    // Untitled fallback artifacts keep a locale-independent key and do not collide with "Web page".
+    const untitledAndNamed = extractArtifacts([
+      message("u1", "```html\n<!doctype html><html><body>untitled</body></html>\n```"),
+      message(
+        "u2",
+        "```html\n<!doctype html><html><head><title>Web page</title></head><body>named</body></html>\n```",
+      ),
+    ]);
+    expect(untitledAndNamed.map((item) => item.key)).toEqual(["html:(untitled)", "html:web page"]);
+    const untitledAndExplicitUntitled = extractArtifacts([
+      message("u3", "```html\n<!doctype html><html><body>no title</body></html>\n```"),
+      message(
+        "u4",
+        '```html title="Untitled"\n<!doctype html><html><body>explicit untitled</body></html>\n```',
+      ),
+    ]);
+    expect(untitledAndExplicitUntitled.map((item) => item.key)).toEqual([
+      "html:(untitled)",
+      "html:untitled",
+    ]);
+
+    // A fence opened with 3 backticks and closed with 4 backticks is both closed and extractable.
+    const longerCloser = message(
+      "lc1",
+      '```html title="Longer"\n<!doctype html><html><body>ok</body></html>\n````',
+    );
+    expect(hasUnclosedCodeFence(longerCloser.text)).toBe(false);
+    expect(extractArtifacts([longerCloser])).toHaveLength(1);
+
+    // A title-keyed artifact that later adopts `id=left` must not absorb an un-id'd block once `id=right` exists.
+    const promotedSiblingAmbiguity = extractArtifacts([
+      message("p0", '```html title="Dashboard"\n<!doctype html><html><body>0</body></html>\n```'),
+      message(
+        "p1",
+        '```html title="Dashboard" id=left\n<!doctype html><html><body>1</body></html>\n```',
+      ),
+      message(
+        "p2",
+        '```html title="Dashboard" id=right\n<!doctype html><html><body>2</body></html>\n```',
+      ),
+      message("p3", '```html title="Dashboard"\n<!doctype html><html><body>3</body></html>\n```'),
+    ]);
+    expect(
+      promotedSiblingAmbiguity.map((item) => item.versions.map((v) => v.origin?.messageId)),
+    ).toEqual([["p0", "p1"], ["p2"], ["p3"]]);
+
+    // Opening a detached library draft (lacking `id`) still lands in its original artifact by origin.
+    const { id: _strippedId, ...withoutId } = {
+      kind: ambiguous[1]!.kind,
+      title: ambiguous[1]!.title,
+      ...ambiguous[1]!.versions[0]!,
+    };
+    const openedByOrigin = withDraft(ambiguous, withoutId);
+    expect(openedByOrigin.artifact.key).toBe("html:id:right");
+    expect(openedByOrigin.version).toBe(0);
   });
 });

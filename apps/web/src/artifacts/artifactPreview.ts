@@ -59,17 +59,51 @@ function absoluteUrl(value: string): string | null {
   return /^https?:\/\//i.test(value) ? value : null;
 }
 
-const ERROR_REPORTER = `
+export const ARTIFACT_PREVIEW_ERROR_MESSAGE_TYPE = "__t3_artifact_error";
+const MAX_REPORTED_ERROR_LENGTH = 500;
+
+export function parseArtifactPreviewErrorMessage(
+  data: unknown,
+  expectedToken: string,
+): string | null {
+  if (typeof data !== "object" || data === null) return null;
+  const record = data as Record<string, unknown>;
+  if (
+    record.type !== ARTIFACT_PREVIEW_ERROR_MESSAGE_TYPE ||
+    typeof record.token !== "string" ||
+    record.token !== expectedToken ||
+    typeof record.message !== "string"
+  ) {
+    return null;
+  }
+  const trimmed = record.message.trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, MAX_REPORTED_ERROR_LENGTH);
+}
+
+function errorReporterScript(frameToken: string): string {
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- inline JavaScript injected into the artifact preview iframe
+  return `
 (function () {
+  var frameToken = ${JSON.stringify(frameToken)};
   function show(message) {
-    var box = document.getElementById("__artifact_error");
-    if (!box) {
-      box = document.createElement("pre");
-      box.id = "__artifact_error";
-      box.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;margin:0;padding:12px 14px;max-height:45%;overflow:auto;white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#7f1d1d;background:#fef2f2;border:1px solid #fca5a5;border-radius:10px;z-index:2147483647";
-      (document.body || document.documentElement).appendChild(box);
-    }
-    box.textContent = String(message);
+    var text = String(message);
+    try {
+      window.parent.postMessage(
+        { type: ${JSON.stringify(ARTIFACT_PREVIEW_ERROR_MESSAGE_TYPE)}, token: frameToken, message: text },
+        "*",
+      );
+    } catch (_) {}
+    try {
+      var box = document.getElementById("__artifact_error");
+      if (!box) {
+        box = document.createElement("pre");
+        box.id = "__artifact_error";
+        box.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;margin:0;padding:12px 14px;max-height:45%;overflow:auto;white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#7f1d1d;background:#fef2f2;border:1px solid #fca5a5;border-radius:10px;z-index:2147483647";
+        (document.body || document.documentElement).appendChild(box);
+      }
+      box.textContent = text;
+    } catch (_) {}
   }
   window.__artifactError = show;
   window.addEventListener("error", function (event) {
@@ -80,8 +114,9 @@ const ERROR_REPORTER = `
   });
 })();
 `;
+}
 
-async function buildHtmlDocument(code: string): Promise<string> {
+async function buildHtmlDocument(code: string, frameToken: string): Promise<string> {
   const doc = new DOMParser().parseFromString(code, "text/html");
   if (!doc.querySelector("meta[charset]")) {
     const charset = doc.createElement("meta");
@@ -95,7 +130,7 @@ async function buildHtmlDocument(code: string): Promise<string> {
     doc.head.append(viewport);
   }
   const reporter = doc.createElement("script");
-  reporter.textContent = scriptSafe(ERROR_REPORTER);
+  reporter.textContent = scriptSafe(errorReporterScript(frameToken));
   doc.head.prepend(reporter);
 
   await Promise.all([
@@ -189,7 +224,11 @@ const REACT_RUNNER = `
 })();
 `;
 
-async function buildReactDocument(code: string, language: string): Promise<string> {
+async function buildReactDocument(
+  code: string,
+  language: string,
+  frameToken: string,
+): Promise<string> {
   const wanted = OPTIONAL_LIBRARIES.filter((library) =>
     new RegExp(`from\\s+["']${library.module}["']|require\\(["']${library.module}["']\\)`).test(
       code,
@@ -211,7 +250,7 @@ async function buildReactDocument(code: string, language: string): Promise<strin
     '<!doctype html><html><head><meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     "<style>html,body,#root{min-height:100%}html{height:100%}body{margin:0;background:#fff;color:#111827;font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}</style>",
-    inlineScript(ERROR_REPORTER),
+    inlineScript(errorReporterScript(frameToken)),
     inlineScript(react),
     inlineScript(reactDom),
     // Some UMD builds look for React under its package name.
@@ -232,8 +271,10 @@ export function buildArtifactDocument(input: {
   readonly code: string;
   readonly language: string;
   readonly dark: boolean;
+  readonly frameToken?: string;
 }): Promise<string> {
+  const frameToken = input.frameToken ?? "";
   if (input.kind === "svg") return Promise.resolve(buildSvgDocument(input.code, input.dark));
-  if (input.kind === "react") return buildReactDocument(input.code, input.language);
-  return buildHtmlDocument(input.code);
+  if (input.kind === "react") return buildReactDocument(input.code, input.language, frameToken);
+  return buildHtmlDocument(input.code, frameToken);
 }
