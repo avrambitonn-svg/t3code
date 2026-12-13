@@ -186,9 +186,12 @@ function lift(event: PointerEvent<HTMLElement>, from: number, move: (to: number)
   const start = event.clientY + pane.scrollTop;
   const pointer = event.pointerId;
   let to = from;
+  let lifted = false;
   handle.setPointerCapture(pointer);
   const drag = (e: globalThis.PointerEvent) => {
     if (e.pointerId !== pointer) return;
+    if (!lifted && Math.abs(e.clientY + pane.scrollTop - start) < 4) return;
+    lifted = true;
     const bounds = pane.getBoundingClientRect();
     if (e.clientY < bounds.top + 24) pane.scrollTop -= 12;
     if (e.clientY > bounds.bottom - 24) pane.scrollTop += 12;
