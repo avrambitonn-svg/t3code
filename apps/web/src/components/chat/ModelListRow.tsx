@@ -27,6 +27,8 @@ export const ModelListRow = memo(function ModelListRow(props: {
   /** In Favorites every row is starred, so the star shows only on hover. */
   favoriteStarOnHover?: boolean;
   isSelected: boolean;
+  /** A discussion seat's place in the speaking order, shown instead of the check. */
+  seatNumber?: number | undefined;
   /** Marks this instance apart from another of the same provider. */
   showInstanceBadge: boolean;
   showNewBadge?: boolean;
@@ -81,7 +83,17 @@ export const ModelListRow = memo(function ModelListRow(props: {
           {/* The logo is decorative, so name the provider for screen readers. */}
           <span className="sr-only">, {props.providerDisplayName}</span>
         </div>
-        {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
+        {props.seatNumber !== undefined ? (
+          <span
+            data-model-seat-number
+            className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-2xs tabular-nums text-primary-foreground"
+          >
+            <span aria-hidden="true">{props.seatNumber}</span>
+            <span className="sr-only">{gt`, speaking position ${{ position: props.seatNumber }}`}</span>
+          </span>
+        ) : props.isSelected ? (
+          <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" />
+        ) : null}
         {props.subProvider ? (
           <span className="min-w-0 shrink truncate text-xs text-muted-foreground/70">
             {props.subProvider}
