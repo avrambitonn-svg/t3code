@@ -30,7 +30,6 @@ export interface RoomDebate {
   readonly speakers: ReadonlyArray<RoomSpeaker>;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
-  readonly roundLimit: RoomRoundLimit;
   /** The round being spoken now; the user's message opens round 1. */
   readonly round: number;
   /** The user message that opened the room turn; the debate is every run from it on. */

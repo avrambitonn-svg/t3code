@@ -1757,7 +1757,7 @@ export function useComposerSend(input: ComposerSendInput) {
                 }
               }
               const firstSpeaker = multipleTargets[0];
-              if (!stopped() && firstSpeaker && useRoomStore.getState().debateEnabled) {
+              if (!stopped() && firstSpeaker) {
                 useRoomStore.getState().startDebate(scopedThreadKey(roomThreadRef), {
                   environmentId,
                   threadId: threadIdForSend,
@@ -1778,7 +1778,6 @@ export function useComposerSend(input: ComposerSendInput) {
                   ],
                   runtimeMode,
                   interactionMode: DEFAULT_INTERACTION_MODE,
-                  roundLimit: useRoomStore.getState().roundLimit,
                   round: 1,
                   openingMessageId: messageIdForSend,
                 });

@@ -30,7 +30,12 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { useRoomStore } from "~/roomStore";
+import {
+  scopeProjectRef,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { act, render } from "../../test/render";
 
@@ -359,3 +364,69 @@ it("cancels old room speakers before ordinary stop and resend without a debate",
     ]),
   );
 });
+
+function trackRoom(thread: ReturnType<typeof roomThread>, round = 1) {
+  const key = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+  const store = useRoomStore.getState();
+  const prev = useRoomStore.getState();
+  store.setDebateEnabled(false);
+  store.startDebate(key, {
+    environmentId: ENVIRONMENT_ID,
+    threadId: thread.id,
+    openingMessageId: thread.runs[0]!.userMessageId,
+    speakers: thread.runs
+      .slice(0, 3)
+      .map((run, index) => ({ label: "speaker " + index, selection: run.modelSelection })),
+    round,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+  });
+  return {
+    key,
+    [Symbol.dispose]() {
+      useRoomStore.setState(prev);
+    },
+  };
+}
+it.each(["started", "waiting"])(
+  "uses live debate settings and finishes only the current round (%s)",
+  async (phase) => {
+    const thread = roomThread("live-" + phase, ["running", "queued", "queued"]);
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    await using _app = await renderRoom(thread);
+    await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+    using room = trackRoom(thread);
+    expect(document.querySelector("[data-room-debate-banner]")).toBeNull();
+    const store = useRoomStore.getState();
+    store.setDebateEnabled(true);
+    store.setRoundLimit(3);
+    await expect.element(page.getByText("The room is debating")).toBeVisible();
+    await expect.element(page.getByText("round 1 of 3", { exact: false })).toBeVisible();
+    publishThread(roomThread(thread.id, ["completed", "completed", "completed"]));
+    const sends = () => dispatchedCommands().filter((c) => c.type === "message.dispatch");
+    await vi.waitFor(() => expect(sends()).toHaveLength(3), { timeout: 5000 });
+    await vi.waitFor(() => expect(useRoomStore.getState().debates[room.key]?.round).toBe(2));
+    publishThread(
+      roomThread(thread.id, [
+        "completed",
+        "completed",
+        "completed",
+        phase === "started" ? "running" : "queued",
+        "queued",
+        "queued",
+      ]),
+    );
+    if (phase === "started")
+      await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+    store.setDebateEnabled(false);
+    await vi.waitFor(() => expect(document.querySelector("[data-room-debate-banner]")).toBeNull());
+    if (phase === "started") publishThread(roomThread(thread.id, Array(6).fill("completed")));
+    await vi.waitFor(() => expect(useRoomStore.getState().debates[room.key]).toBeUndefined());
+    await vi.waitFor(() =>
+      expect(dispatchedCommands().filter((c) => c.type === "queued-run.cancel")).toHaveLength(
+        phase === "started" ? 0 : 3,
+      ),
+    );
+    expect(sends()).toHaveLength(3);
+  },
+);

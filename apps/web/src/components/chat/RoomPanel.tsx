@@ -44,7 +44,10 @@ export function RoomPanel({
           <>
             <p dir="auto" className="mb-2 px-1 text-xs text-muted-foreground">
               {active ? (
-                <T>Changes take effect on your next message</T>
+                <T>
+                  Participant changes apply to your next message. Debate settings apply after this
+                  round.
+                </T>
               ) : (
                 <T>Everyone replies in order in this chat</T>
               )}

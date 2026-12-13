@@ -148,9 +148,12 @@ export async function stopRoomDebateWithSummary(ref: ScopedThreadRef): Promise<v
 export async function advanceRoomDebate(
   threadKey: string,
   structure: EnvironmentThreadStructure | null,
+  debate: RoomDebate,
+  debateEnabled: boolean,
+  roundLimit: number | null,
 ): Promise<void> {
-  const debate = useRoomStore.getState().debates[threadKey];
-  if (!debate || !structure || queuing.has(threadKey)) return;
+  if (debate !== useRoomStore.getState().debates[threadKey] || !structure || queuing.has(threadKey))
+    return;
   const ref = scopeThreadRef(debate.environmentId, debate.threadId);
   const runs = debateRuns(debate, structure.projection);
   if (runs.length === 0) return;
@@ -159,15 +162,26 @@ export async function advanceRoomDebate(
     return;
   }
   const expected = debate.round * debate.speakers.length;
+  const current = runs.slice(expected - debate.speakers.length);
+  // Never cancel the initial answers or the rest of a round already under way.
+  if (
+    debate.round > 1 &&
+    (!debateEnabled || (roundLimit !== null && debate.round > roundLimit)) &&
+    current.length > 0 &&
+    current.every((run) => run.status === "queued")
+  ) {
+    await stopRoomDebate(ref);
+    return;
+  }
   const finished = runs.filter((run) => run.status === "completed").length;
   if (runs.length < expected || finished < runs.length) return;
   // A message the user sent in between takes the floor: the debate is over.
-  if (runs.length > expected) {
+  if (!debateEnabled || runs.length > expected) {
     useRoomStore.getState().endDebate(threadKey);
     return;
   }
   if (
-    (debate.roundLimit !== null && debate.round >= debate.roundLimit) ||
+    (roundLimit !== null && debate.round >= roundLimit) ||
     roundReachedConsensus(debate, ref, runs)
   ) {
     useRoomStore.getState().endDebate(threadKey);

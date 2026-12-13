@@ -104,9 +104,10 @@ export function RoomDebateBanner({ threadRef }: { readonly threadRef: ScopedThre
   const debate = useRoomStore((state) =>
     threadRef ? (state.debates[scopedThreadKey(threadRef)] ?? null) : null,
   );
-  if (!debate || !threadRef) return null;
+  const enabled = useRoomStore((state) => state.debateEnabled);
+  const limit = useRoomStore((state) => state.roundLimit);
+  if (!enabled || !debate || !threadRef) return null;
   const round = debate.round;
-  const limit = debate.roundLimit;
   return (
     <div
       data-room-debate-banner
