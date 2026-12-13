@@ -477,6 +477,8 @@ function OptionMenuRow(props: {
           event.preventDefault();
           event.stopPropagation();
           setOpen(false);
+          // A non-modal menu leaves focus on the popup, so a keyboard user would lose the row.
+          triggerRef.current?.focus({ preventScroll: true });
         }}
       >
         <MenuRadioGroup
