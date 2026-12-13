@@ -586,7 +586,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       );
       const wantList =
         input.list === true ||
-        (input.working !== true && input.key === undefined && input.title === undefined);
+        (input.working !== true &&
+          input.messageId === undefined &&
+          input.key === undefined &&
+          input.title === undefined);
       if (wantList) {
         return {
           threadId: projection.thread.id,
@@ -612,6 +615,60 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               versions,
             };
           }),
+        };
+      }
+      if (input.messageId !== undefined) {
+        let matched: {
+          readonly artifact: (typeof state.artifacts)[number];
+          readonly version: number;
+          readonly entry: (typeof state.artifacts)[number]["versions"][number];
+        } | null = null;
+        for (const candidate of state.artifacts) {
+          const index = candidate.versions.findIndex(
+            (entry) =>
+              entry.origin?.messageId === input.messageId &&
+              (input.fence === undefined || entry.origin?.fence === input.fence),
+          );
+          if (index >= 0) {
+            matched = {
+              artifact: candidate,
+              version: index + 1,
+              entry: candidate.versions[index]!,
+            };
+            break;
+          }
+        }
+        if (!matched) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: `No artifact version found for message ${input.messageId}${
+              input.fence === undefined
+                ? ""
+                : ` (fence ${input.fence === null ? "answer" : input.fence})`
+            }.`,
+          });
+        }
+        const sliced = sliceArtifactCode(
+          matched.entry.code,
+          input.offset ?? 0,
+          input.maxChars ?? DEFAULT_ARTIFACT_READ_MAX_CHARS,
+        );
+        return {
+          threadId: projection.thread.id,
+          artifact: {
+            key: matched.artifact.key,
+            kind: matched.artifact.kind,
+            title: matched.artifact.title,
+            language: matched.entry.language,
+            version: matched.version,
+            versionCount: matched.artifact.versions.length,
+            isWorking: versionIsWorking(matched.entry, state.workingArtifact),
+            messageId: matched.entry.origin?.messageId ?? null,
+            fence: matched.entry.origin?.fence ?? null,
+            digest: versionDigest(matched.entry),
+            author: matched.entry.author ?? null,
+            ...sliced,
+          },
         };
       }
       const artifact =

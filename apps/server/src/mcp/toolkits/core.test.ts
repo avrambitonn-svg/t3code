@@ -1323,6 +1323,16 @@ it.effect(
       const outOfRange = yield* call({ title: "Model Picker", version: 9 });
       expect(declaredFailure(outOfRange)).toMatchObject({ code: "invalid_request" });
 
+      const byOrigin = yield* call({ messageId: v2MessageId });
+      expect(byOrigin.isError).toBe(false);
+      expect(byOrigin.structuredContent).toMatchObject({
+        artifact: {
+          version: 2,
+          messageId: v2MessageId,
+          author: "claudeAgent/claude-sonnet-4-6",
+        },
+      });
+
       const context = yield* formatWorkingArtifactContext(threadsMock, projection.thread);
       expect(context).toContain("Pinned working artifact for this thread");
       expect(context).toContain("Version: v1 of 2");

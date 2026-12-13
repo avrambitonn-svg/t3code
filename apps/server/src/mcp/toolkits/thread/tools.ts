@@ -303,12 +303,14 @@ const artifactSummarySchema = Schema.Struct({
 const ArtifactReadTool = Tool.make("t3_artifact_read", {
   ...commandTool,
   description:
-    "List artifacts in a thread or read a specific version's full source. Omit `threadId` for this thread. Call with `list: true` (or no selector) to list artifacts and versions; pass `working: true` for the pinned working version, or `key`/`title` with optional 1-based `version` (defaults to latest). Page large artifacts with `offset` and `maxChars`.",
+    "List artifacts in a thread or read a specific version's full source. Omit `threadId` for this thread. Call with `list: true` (or no selector) to list artifacts and versions; pass `working: true` for the pinned working version, `messageId` (and optional `fence`) for a cited version, or `key`/`title` with optional 1-based `version` (defaults to latest). Page large artifacts with `offset` and `maxChars`.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     list: Schema.optional(Schema.Boolean),
     working: Schema.optional(Schema.Boolean),
+    messageId: Schema.optional(MessageId),
+    fence: Schema.optional(Schema.NullOr(NonNegativeInt)).annotateKey({ advertiseNull: true }),
     key: Schema.optional(TrimmedNonEmptyString),
     title: Schema.optional(TrimmedNonEmptyString),
     version: Schema.optional(PositiveInt),
