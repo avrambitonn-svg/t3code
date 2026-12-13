@@ -1,6 +1,6 @@
 import type { ModelSelection } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { ChevronUpIcon, ChevronDownIcon, XIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 
@@ -32,6 +32,7 @@ export function RoundTableOrderStrip({
 }) {
   const gt = useGT();
   const roles = useRoomStore((state) => state.rolesEnabled);
+  const [undo, setUndo] = useState<ReadonlyArray<ModelSelection> | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   // Focus lands on a seat as it commits; a later frame would lose to the popup's own focus repair.
   const focusRequest = useRef<number | null>(null);
@@ -76,10 +77,12 @@ export function RoundTableOrderStrip({
     const [item] = next.splice(from, 1);
     if (item === undefined) return;
     next.splice(to, 0, item);
+    setUndo(null);
     onChange(next);
   };
   const remove = (index: number) => {
     if (selections.length < 2) return;
+    setUndo(selections);
     onChange(selections.filter((_, candidate) => candidate !== index));
   };
 
@@ -148,6 +151,32 @@ export function RoundTableOrderStrip({
 
   return (
     <div data-round-table-order className="flex min-w-0 flex-col gap-1 text-xs">
+      {selections.length === 1 ? (
+        <p
+          role="status"
+          dir="auto"
+          className="rounded-md border border-warning/32 bg-warning/8 px-2 py-1.5 text-warning-foreground"
+        >
+          <T>One participant left. Messages go to it alone until you add another model.</T>
+        </p>
+      ) : null}
+      {undo ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          data-room-undo
+          className="self-start"
+          onClick={() => {
+            const back = undo.findIndex((seat) => !selections.includes(seat));
+            setUndo(null);
+            onChange(undo);
+            focusSeat(Math.max(back, 0));
+          }}
+        >
+          <T>Undo remove</T>
+        </Button>
+      ) : null}
       <ol className="flex min-w-0 flex-col gap-1" aria-label={gt`Speaking order`}>
         {seats.map((seat, index) => {
           const role =

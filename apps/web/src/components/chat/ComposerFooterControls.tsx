@@ -368,10 +368,8 @@ export function ComposerModelPicker({
           effortColumn
         )
       }
-      {...(discussion
-        ? roster.length > 1
-          ? { multipleTriggerLabel: gt`Discussion · ${{ count: roster.length }}` }
-          : {}
+      {...(discussion && roster.length > 1
+        ? { multipleTriggerLabel: gt`Discussion · ${{ count: roster.length }}` }
         : { triggerSuffix, triggerDetail: triggerDetail ?? null })}
       {...(multipleModelsEnabled
         ? {
