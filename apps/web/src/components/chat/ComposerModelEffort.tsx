@@ -758,16 +758,30 @@ export function ComposerPickerFooter(props: {
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
+  /** Off in a discussion: each seat sets its own speed, so the composer's would not be sent. */
+  speed?: boolean;
 }) {
+  const traits = props.speed === false ? null : props.traits;
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/40 px-3 py-2">
-      {props.traits ? <SpeedControl traits={props.traits} /> : null}
-      {props.traits ? <UltracodeControl traits={props.traits} /> : null}
+      {traits ? <SpeedControl traits={traits} /> : null}
+      {traits ? <UltracodeControl traits={traits} /> : null}
       <PermissionsMenu
         runtimeMode={props.runtimeMode}
         options={props.runtimeModeOptions}
         onChange={props.onRuntimeModeChange}
       />
+    </div>
+  );
+}
+
+/** A discussion seat's own speed and Ultracode, which the shared footer leaves out. */
+export function ComposerSeatSpeed(props: { traits: TraitsSelectionInput | null }) {
+  if (!props.traits) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-3 pt-1 pb-2 empty:hidden">
+      <SpeedControl traits={props.traits} />
+      <UltracodeControl traits={props.traits} />
     </div>
   );
 }

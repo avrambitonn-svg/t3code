@@ -8,7 +8,11 @@ import type { ProviderInstanceEntry } from "../../providerInstances";
 import { Button } from "../ui/button";
 import { useRoomStore } from "../../roomStore";
 import { cn } from "~/lib/utils";
-import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
+import {
+  ComposerEffortColumn,
+  ComposerSeatSpeed,
+  describeComposerEffort,
+} from "./ComposerModelEffort";
 import { resolveSeatTraitsInput } from "./composerProviderState";
 import { DockedPickerContext } from "./ProviderModelPicker";
 import { roomRoleForSeat, speakerColor } from "./roomProtocol";
@@ -156,6 +160,7 @@ export function RoundTableOrderStrip({
         ) : (
           <DockedPickerContext value={{ modelLabel: open.model }}>
             <ComposerEffortColumn traits={open.traits} />
+            <ComposerSeatSpeed traits={open.traits} />
           </DockedPickerContext>
         )}
       </div>

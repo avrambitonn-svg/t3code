@@ -235,6 +235,7 @@ export function ComposerControlsBar(props: {
           runtimeMode={compatibleRuntimeMode}
           runtimeModeOptions={compatibleRuntimeModeOptions}
           onRuntimeModeChange={handleRuntimeModeChange}
+          speed={(multipleModelSelections?.length ?? 0) < 2}
         />
       }
       terminalOpen={terminalOpen}
