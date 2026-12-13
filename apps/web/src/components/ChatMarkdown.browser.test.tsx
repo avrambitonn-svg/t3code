@@ -670,6 +670,16 @@ describe("ChatMarkdown details", () => {
 });
 
 describe("ChatMarkdown streaming", () => {
+  it("shows HTML while its fence is still open", async () => {
+    setup();
+    const message = (text: string) => (
+      <ChatMarkdown cwd="/tmp/project" text={"```html\n" + text} isStreaming />
+    );
+    await using screen = await render(message("<p>first</p>"));
+    await vi.waitFor(() => expect(screen.container.textContent).toContain("first"));
+    await screen.rerender(message("<p>first</p>\n<p>second</p>"));
+    await vi.waitFor(() => expect(screen.container.textContent).toContain("second"));
+  });
   it("runs only a complete single-line shell block after a click", async () => {
     setup();
     const onRunShellCommand = vi.fn();

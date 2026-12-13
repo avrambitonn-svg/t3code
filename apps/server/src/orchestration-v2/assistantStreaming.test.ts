@@ -42,14 +42,22 @@ const paragraphCases: ReadonlyArray<{
   readonly steps: ReadonlyArray<Step>;
 }> = [
   {
-    name: "an unfinished code fence",
+    name: "continuous updates inside a long HTML fence before it closes",
     steps: [
-      { at: 0, text: "A\n\n```ts\nx()", shows: "A\n\n" },
-      { dueAt: 800 },
-      { idle: 799, shows: [] },
-      { idle: 800, shows: ["A\n\n```ts\nx()"] },
-      { dueAt: null },
-      { at: 1_300, text: "A\n\n```ts\nx()\n```\n\nB", shows: "A\n\n```ts\nx()\n```\n\n" },
+      { at: 0, text: "A\n\n", shows: "A\n\n" },
+      { at: 100, text: "A\n\n```html\n<p", shows: null },
+      { at: 400, text: "A\n\n```html\n<p>first", shows: "A\n\n```html\n<p>first" },
+      { at: 600, text: "A\n\n```html\n<p>first</p>\n", shows: null },
+      {
+        at: 800,
+        text: "A\n\n```html\n<p>first</p>\n<div>",
+        shows: "A\n\n```html\n<p>first</p>\n<div>",
+      },
+      {
+        at: 1300,
+        text: "A\n\n```html\n<p>first</p>\n<div>\n```\n\nB",
+        shows: "A\n\n```html\n<p>first</p>\n<div>\n```\n\n",
+      },
     ],
   },
   {
@@ -156,7 +164,7 @@ const paragraphCases: ReadonlyArray<{
   {
     name: "a rewrite that drops an open code fence",
     steps: [
-      { at: 0, text: "Intro\n\n```ts\nx()\n", shows: "Intro\n\n" },
+      { at: 0, text: "Intro\n\n```ts\nx()\n", shows: "Intro\n\n```ts\nx()\n" },
       { at: 400, text: "Retry\n\n- a\n- b", shows: "Retry\n\n- a\n" },
     ],
   },
