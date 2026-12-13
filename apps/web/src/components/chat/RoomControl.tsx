@@ -33,7 +33,7 @@ export function RoomSettings() {
             <T>The first proposes, the others attack it, and the last of three or more rules.</T>
           </span>
         </span>
-        <Switch size="sm" checked={rolesEnabled} onCheckedChange={setRolesEnabled} />
+        <Switch dir="ltr" size="sm" checked={rolesEnabled} onCheckedChange={setRolesEnabled} />
       </label>
       <label className="flex cursor-pointer items-center justify-between gap-3">
         <span className="min-w-0">
@@ -44,7 +44,7 @@ export function RoomSettings() {
             <T>Adds a button over the composer that lines the answers up in columns.</T>
           </span>
         </span>
-        <Switch size="sm" checked={compareEnabled} onCheckedChange={setCompareEnabled} />
+        <Switch dir="ltr" size="sm" checked={compareEnabled} onCheckedChange={setCompareEnabled} />
       </label>
       <label className="flex cursor-pointer items-center justify-between gap-3">
         <span className="min-w-0">
@@ -55,7 +55,7 @@ export function RoomSettings() {
             <T>After everyone answered, they keep arguing it out until you write again.</T>
           </span>
         </span>
-        <Switch size="sm" checked={debateEnabled} onCheckedChange={setDebateEnabled} />
+        <Switch dir="ltr" size="sm" checked={debateEnabled} onCheckedChange={setDebateEnabled} />
       </label>
       {debateEnabled ? (
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -88,7 +88,12 @@ export function RoomSettings() {
               <T>One agent closes with what was agreed, what was not, and the recommendation.</T>
             </span>
           </span>
-          <Switch size="sm" checked={summaryEnabled} onCheckedChange={setSummaryEnabled} />
+          <Switch
+            dir="ltr"
+            size="sm"
+            checked={summaryEnabled}
+            onCheckedChange={setSummaryEnabled}
+          />
         </label>
       ) : null}
     </div>
