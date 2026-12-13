@@ -190,7 +190,14 @@ export function RoundTableOrderStrip({
           <T>Undo remove</T>
         </Button>
       ) : null}
-      <ol className="flex min-w-0 flex-col gap-1" aria-label={gt`Speaking order`}>
+      <ol
+        className="flex min-w-0 flex-col gap-1"
+        aria-label={gt`Speaking order`}
+        onDragLeave={(event) => {
+          const to = event.relatedTarget;
+          if (!(to instanceof Node && event.currentTarget.contains(to))) setDropAt(null);
+        }}
+      >
         {seats.map((seat, index) => {
           const role =
             roles && selections.length > 1 ? roomRoleForSeat(index, selections.length) : null;
@@ -208,9 +215,11 @@ export function RoundTableOrderStrip({
               key={seatKey(seat.selection)}
               aria-label={[`${index + 1}. ${label}`, seat.effort].filter(Boolean).join(", ")}
               aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete Enter"
-              draggable
+              draggable={selections.length > 1}
               onDragStart={(event) => {
                 event.dataTransfer.effectAllowed = "move";
+                // Firefox starts a drag only once it carries data.
+                event.dataTransfer.setData("text/plain", seat.model);
                 setDragFrom(index);
               }}
               onDragOver={(event) => {
@@ -257,7 +266,8 @@ export function RoundTableOrderStrip({
                 }
               }}
               className={cn(
-                "group/seat flex min-w-0 cursor-grab items-start gap-1.5 rounded-md border border-border bg-background py-1 ps-1.5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                "group/seat flex min-w-0 items-start gap-1.5 rounded-md border border-border bg-background py-1 ps-1.5 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                selections.length > 1 && "cursor-grab",
                 dragFrom === index && "opacity-50",
                 dropAt === index &&
                   dragFrom !== null &&
