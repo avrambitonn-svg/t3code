@@ -86,6 +86,7 @@ import { isProviderCommand, outputInstructions } from "./runOutput.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { restartSteerPrompt } from "./restartSteerPrompt.ts";
+import { formatWorkingArtifactContext } from "./threadArtifacts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -3025,7 +3026,13 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
+          const workingArtifactContext =
+            compact || slashCommand || turnInput.resume || projection.thread.workingArtifact == null
+              ? ""
+              : yield* formatWorkingArtifactContext(projectionStore, projection.thread).pipe(
+                  Effect.catchCause(() => Effect.succeed("")),
+                );
+          const context = [delivery.context, sideChatContext, workingArtifactContext, restartNote]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;

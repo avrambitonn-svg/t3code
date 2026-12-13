@@ -18,9 +18,12 @@ import {
   OrchestrationV2DispatchCommandResult,
   ThreadGroup,
   ThreadId,
+  MessageId,
+  PositiveInt,
   RunId,
   NonNegativeInt,
   ProjectId,
+  WorkingArtifact,
   clampedPositiveInt,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -275,6 +278,76 @@ const SubmitOutputTool = Tool.make("t3_submit_output", {
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const artifactKindSchema = Schema.Literals(["html", "svg", "react", "markdown"]);
+
+const artifactVersionSummarySchema = Schema.Struct({
+  version: PositiveInt,
+  messageId: Schema.NullOr(MessageId),
+  fence: Schema.NullOr(NonNegativeInt),
+  digest: Schema.String,
+  author: Schema.NullOr(Schema.String),
+  lines: NonNegativeInt,
+  isWorking: Schema.Boolean,
+});
+
+const artifactSummarySchema = Schema.Struct({
+  key: Schema.String,
+  kind: artifactKindSchema,
+  title: Schema.String,
+  versionCount: PositiveInt,
+  latestVersion: PositiveInt,
+  workingVersion: Schema.NullOr(PositiveInt),
+  versions: Schema.Array(artifactVersionSummarySchema),
+});
+
+const ArtifactReadTool = Tool.make("t3_artifact_read", {
+  ...commandTool,
+  description:
+    "List artifacts in a thread or read a specific version's full source. Omit `threadId` for this thread. Call with `list: true` (or no selector) to list artifacts and versions; pass `working: true` for the pinned working version, or `key`/`title` with optional 1-based `version` (defaults to latest). Page large artifacts with `offset` and `maxChars`.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    threadId: Schema.optional(ThreadId),
+    list: Schema.optional(Schema.Boolean),
+    working: Schema.optional(Schema.Boolean),
+    key: Schema.optional(TrimmedNonEmptyString),
+    title: Schema.optional(TrimmedNonEmptyString),
+    version: Schema.optional(PositiveInt),
+    offset: Schema.optional(NonNegativeInt),
+    maxChars: Schema.optional(clampedPositiveInt(40_000)),
+  }),
+  success: Schema.Union([
+    Schema.Struct({
+      threadId: ThreadId,
+      workingArtifact: Schema.NullOr(WorkingArtifact),
+      artifacts: Schema.Array(artifactSummarySchema),
+    }),
+    Schema.Struct({
+      threadId: ThreadId,
+      artifact: Schema.Struct({
+        key: Schema.String,
+        kind: artifactKindSchema,
+        title: Schema.String,
+        language: Schema.String,
+        version: PositiveInt,
+        versionCount: PositiveInt,
+        isWorking: Schema.Boolean,
+        messageId: Schema.NullOr(MessageId),
+        fence: Schema.NullOr(NonNegativeInt),
+        digest: Schema.String,
+        author: Schema.NullOr(Schema.String),
+        code: Schema.String,
+        codeLength: NonNegativeInt,
+        truncated: Schema.Boolean,
+        nextOffset: Schema.NullOr(NonNegativeInt),
+      }),
+    }),
+  ]),
+})
+  .annotate(Tool.Title, "Read a thread artifact")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
 export const ThreadToolkit = Toolkit.make(
   ScheduledTaskRunTool,
   ThreadSearchTool,
@@ -285,4 +358,5 @@ export const ThreadToolkit = Toolkit.make(
   PendingRequestTool,
   QueueTool,
   SubmitOutputTool,
+  ArtifactReadTool,
 );

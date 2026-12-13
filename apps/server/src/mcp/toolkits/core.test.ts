@@ -8,6 +8,7 @@ import {
   ChatImageAttachment,
   CommandId,
   EnvironmentId,
+  MessageId,
   NodeId,
   OrchestratorMcpThreadReadResult,
   ProviderDriverKind,
@@ -16,8 +17,10 @@ import {
   ThreadId,
   TurnItemId,
   type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2Run,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
+import { extractArtifacts, workingArtifactRef } from "@t3tools/shared/artifacts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as Effect from "effect/Effect";
@@ -43,6 +46,7 @@ import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
+import { formatWorkingArtifactContext } from "../../orchestration-v2/threadArtifacts.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
@@ -1124,4 +1128,214 @@ it.effect("only the caller that prepared a pending upload can discard it", () =>
       ),
     ),
   ),
+);
+
+it.effect(
+  "t3_artifact_read lists and reads artifact versions and formats working artifact context",
+  () => {
+    const threadId = ThreadId.make("artifact-thread");
+    const shell = McpToolAccessTestkit.liveThreadShell(threadId);
+    const v1MessageId = MessageId.make("msg-v1");
+    const v2MessageId = MessageId.make("msg-v2");
+    const v1RunId = RunId.make("run-v1");
+    const v2RunId = RunId.make("run-v2");
+    const v1Text = [
+      "First draft:",
+      "```html",
+      "<!doctype html><html><head><title>Model Picker</title></head><body><h1>v1</h1></body></html>",
+      "```",
+    ].join("\n");
+    const v2Text = [
+      "Second draft:",
+      "```html",
+      "<!doctype html><html><head><title>Model Picker</title></head><body><h1>v2</h1></body></html>",
+      "```",
+    ].join("\n");
+    const [firstArtifact] = extractArtifacts([{ id: v1MessageId, text: v1Text }]);
+    const workingArtifact = workingArtifactRef(firstArtifact!.versions[0]!)!;
+    const items: ReadonlyArray<OrchestrationV2ProjectedTurnItem> = [
+      {
+        position: 0,
+        visibility: "local",
+        sourceThreadId: threadId,
+        sourceItemId: TurnItemId.make("item-v1"),
+        item: {
+          id: TurnItemId.make("item-v1"),
+          threadId,
+          runId: v1RunId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 0,
+          status: "completed",
+          title: null,
+          startedAt: shell.createdAt,
+          completedAt: shell.updatedAt,
+          updatedAt: shell.updatedAt,
+          type: "assistant_message",
+          messageId: v1MessageId,
+          text: v1Text,
+          streaming: false,
+        },
+      },
+      {
+        position: 1,
+        visibility: "local",
+        sourceThreadId: threadId,
+        sourceItemId: TurnItemId.make("item-v2"),
+        item: {
+          id: TurnItemId.make("item-v2"),
+          threadId,
+          runId: v2RunId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: null,
+          startedAt: shell.createdAt,
+          completedAt: shell.updatedAt,
+          updatedAt: shell.updatedAt,
+          type: "assistant_message",
+          messageId: v2MessageId,
+          text: v2Text,
+          streaming: false,
+        },
+      },
+    ];
+    const runs: ReadonlyArray<OrchestrationV2Run> = [
+      {
+        id: v1RunId,
+        threadId,
+        ordinal: 1,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+        providerThreadId: null,
+        userMessageId: MessageId.make("user-1"),
+        rootNodeId: null,
+        activeAttemptId: null,
+        status: "completed",
+        requestedAt: shell.createdAt,
+        startedAt: shell.createdAt,
+        completedAt: shell.updatedAt,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+      {
+        id: v2RunId,
+        threadId,
+        ordinal: 2,
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-sonnet-4-6",
+        },
+        providerThreadId: null,
+        userMessageId: MessageId.make("user-2"),
+        rootNodeId: null,
+        activeAttemptId: null,
+        status: "completed",
+        requestedAt: shell.createdAt,
+        startedAt: shell.createdAt,
+        completedAt: shell.updatedAt,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+    ];
+    const baseProjection = McpToolAccessTestkit.idleThreadProjection(shell);
+    const projection = {
+      ...baseProjection,
+      thread: { ...baseProjection.thread, workingArtifact },
+    };
+    const threadsMock = {
+      getThreadShell: (id: ThreadId) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+      getProjectThreadRecords: () => Effect.succeed({ ...projection, runs }),
+      getThreadRecords: () => Effect.succeed({ ...projection, runs }),
+      getTimelinePage: () =>
+        Effect.succeed({ items, totalItems: items.length, hasMore: false, hasEarlier: false }),
+    };
+
+    return Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const scope = clientScope("full-access");
+      const call = (args: Record<string, unknown>) =>
+        server
+          .callTool({ name: "t3_artifact_read", arguments: { threadId, ...args } })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+
+      const listed = yield* call({ list: true });
+      expect(listed.isError).toBe(false);
+      expect(listed.structuredContent).toMatchObject({
+        threadId,
+        workingArtifact,
+        artifacts: [
+          {
+            key: "html:model picker",
+            kind: "html",
+            title: "Model Picker",
+            versionCount: 2,
+            latestVersion: 2,
+            workingVersion: 1,
+            versions: [
+              { version: 1, author: "codex/gpt-5", isWorking: true },
+              { version: 2, author: "claudeAgent/claude-sonnet-4-6", isWorking: false },
+            ],
+          },
+        ],
+      });
+
+      const working = yield* call({ working: true });
+      expect(working.isError).toBe(false);
+      expect(working.structuredContent).toMatchObject({
+        threadId,
+        artifact: {
+          version: 1,
+          versionCount: 2,
+          isWorking: true,
+          author: "codex/gpt-5",
+          truncated: false,
+          nextOffset: null,
+        },
+      });
+      expect((working.structuredContent as { artifact: { code: string } }).artifact.code).toContain(
+        "<h1>v1</h1>",
+      );
+
+      const v2 = yield* call({ title: "Model Picker", version: 2, offset: 0, maxChars: 24 });
+      expect(v2.isError).toBe(false);
+      expect(v2.structuredContent).toMatchObject({
+        artifact: {
+          version: 2,
+          isWorking: false,
+          author: "claudeAgent/claude-sonnet-4-6",
+          truncated: true,
+          nextOffset: 24,
+        },
+      });
+
+      const outOfRange = yield* call({ title: "Model Picker", version: 9 });
+      expect(declaredFailure(outOfRange)).toMatchObject({ code: "invalid_request" });
+
+      const context = yield* formatWorkingArtifactContext(threadsMock, projection.thread);
+      expect(context).toContain("Pinned working artifact for this thread");
+      expect(context).toContain("Version: v1 of 2");
+      expect(context).toContain("Author: codex/gpt-5");
+      expect(context).toContain("<h1>v1</h1>");
+    }).pipe(
+      Effect.provide(
+        layerThreadToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(NodeCrypto.layer),
+          Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)(threadsMock as never)),
+        ),
+      ),
+    );
+  },
 );

@@ -32,6 +32,14 @@ import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
+import {
+  DEFAULT_ARTIFACT_READ_MAX_CHARS,
+  findThreadArtifact,
+  loadThreadArtifacts,
+  sliceArtifactCode,
+  versionDigest,
+  versionIsWorking,
+} from "../../../orchestration-v2/threadArtifacts.ts";
 import { ThreadToolkit } from "./tools.ts";
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -568,6 +576,94 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         )
         .pipe(Effect.mapError(dispatchFailure));
       return { sequence: result.sequence };
+    }),
+  ),
+  t3_artifact_read: McpToolAccess.readsHistory((input) =>
+    Effect.gen(function* () {
+      const { threads, projection } = yield* readThread(input.threadId);
+      const state = yield* loadThreadArtifacts(threads, projection.thread).pipe(
+        Effect.mapError(unavailable),
+      );
+      const wantList =
+        input.list === true ||
+        (input.working !== true && input.key === undefined && input.title === undefined);
+      if (wantList) {
+        return {
+          threadId: projection.thread.id,
+          workingArtifact: state.workingArtifact,
+          artifacts: state.artifacts.map((artifact) => {
+            const versions = artifact.versions.map((entry, index) => ({
+              version: index + 1,
+              messageId: entry.origin?.messageId ?? null,
+              fence: entry.origin?.fence ?? null,
+              digest: versionDigest(entry),
+              author: entry.author ?? null,
+              lines: entry.code === "" ? 0 : entry.code.split("\n").length,
+              isWorking: versionIsWorking(entry, state.workingArtifact),
+            }));
+            const workingEntry = versions.find((entry) => entry.isWorking);
+            return {
+              key: artifact.key,
+              kind: artifact.kind,
+              title: artifact.title,
+              versionCount: versions.length,
+              latestVersion: versions.length,
+              workingVersion: workingEntry?.version ?? null,
+              versions,
+            };
+          }),
+        };
+      }
+      const artifact =
+        input.working === true
+          ? (state.working?.artifact ?? null)
+          : findThreadArtifact(state.artifacts, { key: input.key, title: input.title });
+      if (!artifact) {
+        const available = state.artifacts.map((item) => `${item.key} ("${item.title}")`).join(", ");
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            input.working === true
+              ? "This thread has no pinned working artifact."
+              : available
+                ? `Artifact not found. Available in this thread: ${available}.`
+                : "This thread has no artifacts.",
+        });
+      }
+      const requestedVersion =
+        input.version ??
+        (input.working === true && state.working?.artifact.key === artifact.key
+          ? state.working.version
+          : artifact.versions.length);
+      const entry = artifact.versions[requestedVersion - 1];
+      if (!entry) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: `Version ${requestedVersion} out of range for "${artifact.title}" (1..${artifact.versions.length}).`,
+        });
+      }
+      const sliced = sliceArtifactCode(
+        entry.code,
+        input.offset ?? 0,
+        input.maxChars ?? DEFAULT_ARTIFACT_READ_MAX_CHARS,
+      );
+      return {
+        threadId: projection.thread.id,
+        artifact: {
+          key: artifact.key,
+          kind: artifact.kind,
+          title: artifact.title,
+          language: entry.language,
+          version: requestedVersion,
+          versionCount: artifact.versions.length,
+          isWorking: versionIsWorking(entry, state.workingArtifact),
+          messageId: entry.origin?.messageId ?? null,
+          fence: entry.origin?.fence ?? null,
+          digest: versionDigest(entry),
+          author: entry.author ?? null,
+          ...sliced,
+        },
+      };
     }),
   ),
 });
