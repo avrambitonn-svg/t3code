@@ -5,8 +5,9 @@ import {
   type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
+import { DirectionProvider } from "@base-ui/react/direction-provider";
 import { RegistryContext } from "@effect/atom-react";
-import { T, useGT, plural, part } from "gt-react";
+import { T, useGT, useLocale, plural, part } from "gt-react";
 import {
   createContext,
   memo,
@@ -155,6 +156,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     if (isMenuOpen) refreshModelCatalog();
   }, [isMenuOpen]);
   const gt = useGT();
+  // The shell stays LTR in Hebrew. Mirror just the picker so arrows match its columns.
+  const direction = useLocale() === "he" ? "rtl" : "ltr";
   const searchInputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
@@ -525,7 +528,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       >
         {props.effortColumn ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
-            <div className="flex max-h-(--available-height) flex-col">
+            <div dir={direction} className="flex max-h-(--available-height) flex-col">
               <div className="flex shrink-0 flex-wrap items-center justify-between border-b border-border empty:hidden">
                 {props.roomControls}
                 {split && (
@@ -595,7 +598,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                     } else searchInputRef.current?.focus();
                   }}
                 >
-                  {props.effortColumn}
+                  <DirectionProvider direction={direction}>{props.effortColumn}</DirectionProvider>
                 </div>
               </div>
               {props.footer}
