@@ -1,10 +1,12 @@
-import { MessageId } from "@t3tools/contracts";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId, MessageId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { extractFenceId } from "../components/chat/MarkdownCodeBlock.logic";
 import {
   ARTIFACT_PREVIEW_ERROR_MESSAGE_TYPE,
   parseArtifactPreviewErrorMessage,
 } from "./artifactPreview";
+import { useArtifactLibraryStore as library } from "./artifactLibraryStore";
 import { artifactVersionErrorKey, useArtifactStore } from "./artifactStore";
 import {
   answerDraft,
@@ -294,5 +296,87 @@ describe("stable artifact identity", () => {
     const openedByOrigin = withDraft(ambiguous, withoutId);
     expect(openedByOrigin.artifact.key).toBe("html:id:right");
     expect(openedByOrigin.version).toBe(0);
+  });
+});
+
+describe("persisted artifact library", () => {
+  const ref = scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("discussion"));
+  const prefix = scopedThreadKey(ref) + "::";
+  const legacy = (title: string, seenAt: number) => ({
+    ...ref,
+    id: prefix + "html:" + title.toLowerCase(),
+    title,
+    seenAt,
+    kind: "html",
+    language: "html",
+    code: "<html>" + seenAt + "</html>",
+    origin: { messageId: MessageId.make("reply-" + seenAt), fence: 0 },
+  });
+  async function restore(items: unknown[]) {
+    const { storage, name } = library.persist.getOptions();
+    expect(name).toBe("t3code:artifact-library:v1");
+    await storage!.setItem(name!, { version: 0, state: { items } as never });
+    await library.persist.rehydrate();
+  }
+
+  it("rekeys old titles once, keeping the newest complete draft per scope and kind", async () => {
+    const latest = legacy("Round Table · בורר מודלים · v12", 12);
+    const older = legacy("Round Table: בורר מודלים", 7);
+    const titleKey = prefix + "html:round table בורר מודלים";
+    await restore([
+      older,
+      { ...older, threadId: ThreadId.make("other") },
+      latest,
+      { ...older, environmentId: EnvironmentId.make("remote") },
+      { ...older, kind: "svg" },
+      { ...older, id: titleKey, seenAt: 8 },
+      null,
+    ]);
+    const rows = library.getState().items;
+    expect(rows.map((row) => row.id)).toEqual([
+      titleKey,
+      "local:other::html:round table בורר מודלים",
+      "remote:discussion::html:round table בורר מודלים",
+      prefix + "svg:round table בורר מודלים",
+    ]);
+    expect(rows[0]).toMatchObject({
+      seenAt: 12,
+      draft: { title: latest.title, code: latest.code, origin: latest.origin },
+    });
+    expect(rows[0]!.draft.id).toBeUndefined();
+    await library.persist.rehydrate();
+    expect(library.getState().items).toEqual(rows);
+    library.getState().remember(ref, rows[0]!.draft);
+    expect(library.getState().items).toEqual(rows);
+    library.getState().forget(titleKey);
+    await library.persist.rehydrate();
+    expect(library.getState().items).toHaveLength(3);
+  });
+
+  it("keeps fence IDs distinct from row IDs and replaces old aliases on redisplay", async () => {
+    const left = legacy("Picker", 4);
+    const right = legacy("Picker", 5);
+    await restore([left, { ...right, id: prefix + "html:id:right" }]);
+    const draft = artifactFromFence("html", left.code, left.title, "Left")!;
+    library.getState().remember(ref, { ...draft, origin: left.origin });
+    library.getState().remember(ref, { ...draft, title: "Renamed", code: "<html>changed</html>" });
+    await library.persist.rehydrate();
+    expect(library.getState().items.map((row) => [row.id, row.draft.id, row.draft.title])).toEqual([
+      [prefix + "html:id:left", "left", "Renamed"],
+      [prefix + "html:id:right", "right", "Picker"],
+    ]);
+  });
+
+  it("upgrades a localized fallback by origin without merging an explicitly named page", async () => {
+    const old = legacy("דף אינטרנט", 2);
+    await restore([old]);
+    library
+      .getState()
+      .remember(ref, { ...artifactFromFence("html", old.code, null)!, origin: old.origin });
+    library.getState().remember(ref, artifactFromFence("html", old.code, "Web page")!);
+    expect(library.getState().items.map((row) => row.id)).toEqual([
+      prefix + "html:web page",
+      prefix + "html:(untitled)",
+    ]);
   });
 });

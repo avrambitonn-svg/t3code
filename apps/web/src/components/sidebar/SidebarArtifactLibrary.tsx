@@ -26,13 +26,7 @@ export function SidebarArtifactLibrary() {
 
   const openArtifact = (item: LibraryArtifact) => {
     const threadRef = scopeThreadRef(item.environmentId, item.threadId);
-    useArtifactStore.getState().select(scopedThreadKey(threadRef), {
-      kind: item.kind,
-      title: item.title,
-      code: item.code,
-      language: item.language,
-      ...(item.origin ? { origin: item.origin } : {}),
-    });
+    useArtifactStore.getState().select(scopedThreadKey(threadRef), item.draft);
     useRightPanelStore.getState().open(threadRef, "artifact");
     setOpen(false);
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(threadRef) });
@@ -70,8 +64,8 @@ export function SidebarArtifactLibrary() {
           ) : (
             <ul className="min-h-0 flex-1 overflow-y-auto p-1.5">
               {items.map((item) => {
-                const Icon = ARTIFACT_KIND_ICON[item.kind];
-                const title = item.title;
+                const Icon = ARTIFACT_KIND_ICON[item.draft.kind];
+                const title = item.draft.title;
                 return (
                   <li key={item.id} className="group/library-item relative">
                     <button
@@ -83,9 +77,9 @@ export function SidebarArtifactLibrary() {
                         <Icon className="size-4" strokeWidth={1.6} />
                       </span>
                       <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                        <span className="truncate text-sm font-medium">{item.title}</span>
+                        <span className="truncate text-sm font-medium">{item.draft.title}</span>
                         <span className="truncate text-xs text-muted-foreground">
-                          <ArtifactKindLabel kind={item.kind} />
+                          <ArtifactKindLabel kind={item.draft.kind} />
                           {" · "}
                           <RelativeTime timestamp={new Date(item.seenAt).toISOString()} />
                         </span>

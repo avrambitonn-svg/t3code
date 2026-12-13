@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 
 import type { ArtifactDraft, ArtifactKind } from "../../artifacts/artifacts";
-import { artifactKey } from "../../artifacts/artifacts";
 import { useArtifactLibraryStore } from "../../artifacts/artifactLibraryStore";
 import { artifactVersionErrorKey, useArtifactStore } from "../../artifacts/artifactStore";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -54,13 +53,8 @@ export function ArtifactCard({
   const hasPreviewError = useArtifactStore((state) => Boolean(state.errors[versionErrorKey]));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the library in the sidebar lists every artifact a reply wrote, so each one is recorded when the chat shows it
   useEffect(() => {
-    useArtifactLibraryStore.getState().remember({
-      ...draft,
-      id: `${threadKey}::${artifactKey(draft)}`,
-      environmentId: threadRef.environmentId,
-      threadId: threadRef.threadId,
-    });
-  }, [draft, threadKey, threadRef.environmentId, threadRef.threadId]);
+    useArtifactLibraryStore.getState().remember(threadRef, draft);
+  }, [draft, threadRef]);
   return (
     <button
       type="button"
