@@ -11,6 +11,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { answerDraft, extractArtifacts, withDraft } from "@t3tools/shared/artifacts";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
@@ -618,36 +619,80 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         };
       }
       if (input.messageId !== undefined) {
-        let matched: {
+        if (input.fence === null) {
+          const message = state.messages.find((candidate) => candidate.id === input.messageId);
+          if (!message) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: `No assistant message found for ${input.messageId}.`,
+            });
+          }
+          const draft = answerDraft(message);
+          const { artifact, version } = withDraft(extractArtifacts(state.messages, draft), draft);
+          const entry = artifact.versions[version] ?? draft;
+          const sliced = sliceArtifactCode(
+            entry.code,
+            input.offset ?? 0,
+            input.maxChars ?? DEFAULT_ARTIFACT_READ_MAX_CHARS,
+          );
+          return {
+            threadId: projection.thread.id,
+            artifact: {
+              key: artifact.key,
+              kind: artifact.kind,
+              title: artifact.title,
+              language: entry.language,
+              version: version + 1,
+              versionCount: artifact.versions.length,
+              isWorking: versionIsWorking(entry, state.workingArtifact),
+              messageId: entry.origin?.messageId ?? null,
+              fence: entry.origin?.fence ?? null,
+              digest: versionDigest(entry),
+              author: entry.author ?? null,
+              ...sliced,
+            },
+          };
+        }
+        const matches: Array<{
           readonly artifact: (typeof state.artifacts)[number];
           readonly version: number;
           readonly entry: (typeof state.artifacts)[number]["versions"][number];
-        } | null = null;
+        }> = [];
         for (const candidate of state.artifacts) {
-          const index = candidate.versions.findIndex(
-            (entry) =>
+          for (let index = 0; index < candidate.versions.length; index++) {
+            const entry = candidate.versions[index]!;
+            if (
               entry.origin?.messageId === input.messageId &&
-              (input.fence === undefined || entry.origin?.fence === input.fence),
-          );
-          if (index >= 0) {
-            matched = {
-              artifact: candidate,
-              version: index + 1,
-              entry: candidate.versions[index]!,
-            };
-            break;
+              (input.fence === undefined || entry.origin?.fence === input.fence)
+            ) {
+              matches.push({ artifact: candidate, version: index + 1, entry });
+            }
           }
         }
-        if (!matched) {
+        matches.sort(
+          (left, right) => (left.entry.origin?.fence ?? -1) - (right.entry.origin?.fence ?? -1),
+        );
+        if (matches.length === 0) {
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
             message: `No artifact version found for message ${input.messageId}${
-              input.fence === undefined
-                ? ""
-                : ` (fence ${input.fence === null ? "answer" : input.fence})`
+              input.fence === undefined ? "" : ` (fence ${input.fence})`
             }.`,
           });
         }
+        if (matches.length > 1) {
+          const choices = matches
+            .map(
+              (candidate) =>
+                `${candidate.artifact.key} ("${candidate.artifact.title}", fence=${candidate.entry.origin?.fence ?? "answer"})`,
+            )
+            .join(", ");
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: `Multiple artifacts found in message ${input.messageId}. Pass fence (or key) to choose one: ${choices}.`,
+          });
+        }
+        const matched = matches[0]!;
         const sliced = sliceArtifactCode(
           matched.entry.code,
           input.offset ?? 0,

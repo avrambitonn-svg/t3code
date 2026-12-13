@@ -1137,6 +1137,8 @@ it.effect(
     const shell = McpToolAccessTestkit.liveThreadShell(threadId);
     const v1MessageId = MessageId.make("msg-v1");
     const v2MessageId = MessageId.make("msg-v2");
+    const multiMessageId = MessageId.make("msg-multi");
+    const answerMessageId = MessageId.make("msg-answer");
     const v1RunId = RunId.make("run-v1");
     const v2RunId = RunId.make("run-v2");
     const v1Text = [
@@ -1151,6 +1153,16 @@ it.effect(
       "<!doctype html><html><head><title>Model Picker</title></head><body><h1>v2</h1></body></html>",
       "```",
     ].join("\n");
+    const multiText = [
+      "Two blocks:",
+      "```html",
+      "<!doctype html><html><head><title>Bravo</title></head><body>bravo</body></html>",
+      "```",
+      "```html",
+      "<!doctype html><html><head><title>Model Picker</title></head><body><h1>v3</h1></body></html>",
+      "```",
+    ].join("\n");
+    const answerText = "# Standalone Notes\n\nOpened as a document without pinning.";
     const [firstArtifact] = extractArtifacts([{ id: v1MessageId, text: v1Text }]);
     const workingArtifact = workingArtifactRef(firstArtifact!.versions[0]!)!;
     const items: ReadonlyArray<OrchestrationV2ProjectedTurnItem> = [
@@ -1203,6 +1215,58 @@ it.effect(
           type: "assistant_message",
           messageId: v2MessageId,
           text: v2Text,
+          streaming: false,
+        },
+      },
+      {
+        position: 2,
+        visibility: "local",
+        sourceThreadId: threadId,
+        sourceItemId: TurnItemId.make("item-multi"),
+        item: {
+          id: TurnItemId.make("item-multi"),
+          threadId,
+          runId: v2RunId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 2,
+          status: "completed",
+          title: null,
+          startedAt: shell.createdAt,
+          completedAt: shell.updatedAt,
+          updatedAt: shell.updatedAt,
+          type: "assistant_message",
+          messageId: multiMessageId,
+          text: multiText,
+          streaming: false,
+        },
+      },
+      {
+        position: 3,
+        visibility: "local",
+        sourceThreadId: threadId,
+        sourceItemId: TurnItemId.make("item-answer"),
+        item: {
+          id: TurnItemId.make("item-answer"),
+          threadId,
+          runId: v1RunId,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 3,
+          status: "completed",
+          title: null,
+          startedAt: shell.createdAt,
+          completedAt: shell.updatedAt,
+          updatedAt: shell.updatedAt,
+          type: "assistant_message",
+          messageId: answerMessageId,
+          text: answerText,
           streaming: false,
         },
       },
@@ -1280,13 +1344,22 @@ it.effect(
             key: "html:model picker",
             kind: "html",
             title: "Model Picker",
-            versionCount: 2,
-            latestVersion: 2,
+            versionCount: 3,
+            latestVersion: 3,
             workingVersion: 1,
             versions: [
               { version: 1, author: "codex/gpt-5", isWorking: true },
               { version: 2, author: "claudeAgent/claude-sonnet-4-6", isWorking: false },
+              { version: 3, author: "claudeAgent/claude-sonnet-4-6", isWorking: false },
             ],
+          },
+          {
+            key: "html:bravo",
+            kind: "html",
+            title: "Bravo",
+            versionCount: 1,
+            latestVersion: 1,
+            workingVersion: null,
           },
         ],
       });
@@ -1297,7 +1370,7 @@ it.effect(
         threadId,
         artifact: {
           version: 1,
-          versionCount: 2,
+          versionCount: 3,
           isWorking: true,
           author: "codex/gpt-5",
           truncated: false,
@@ -1330,6 +1403,38 @@ it.effect(
           version: 2,
           messageId: v2MessageId,
           author: "claudeAgent/claude-sonnet-4-6",
+        },
+      });
+
+      // Multiple artifacts in one message: require `fence` and list candidates in source order.
+      const ambiguous = yield* call({ messageId: multiMessageId });
+      const ambiguousFailure = declaredFailure(ambiguous) as { code: string; message: string };
+      expect(ambiguousFailure.code).toBe("invalid_request");
+      expect(ambiguousFailure.message.indexOf("html:bravo")).toBeLessThan(
+        ambiguousFailure.message.indexOf("html:model picker"),
+      );
+      const exactBravo = yield* call({
+        messageId: multiMessageId,
+        fence: multiText.indexOf("```html"),
+      });
+      expect(exactBravo.isError).toBe(false);
+      expect(exactBravo.structuredContent).toMatchObject({
+        artifact: {
+          key: "html:bravo",
+          messageId: multiMessageId,
+        },
+      });
+
+      // An unpinned assistant reply opened as a document (`fence: null`) stays readable by citation.
+      const unpinnedAnswer = yield* call({ messageId: answerMessageId, fence: null });
+      expect(unpinnedAnswer.isError).toBe(false);
+      expect(unpinnedAnswer.structuredContent).toMatchObject({
+        artifact: {
+          key: "answer:standalone notes",
+          kind: "markdown",
+          fence: null,
+          isWorking: false,
+          code: answerText,
         },
       });
 

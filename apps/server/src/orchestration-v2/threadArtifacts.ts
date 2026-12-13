@@ -81,6 +81,7 @@ export interface ResolvedWorkingArtifactState {
 }
 
 export interface ThreadArtifactsState {
+  readonly messages: ReadonlyArray<ArtifactMessage>;
   readonly artifacts: ReadonlyArray<Artifact>;
   readonly workingArtifact: WorkingArtifact | null;
   readonly working: ResolvedWorkingArtifactState | null;
@@ -215,6 +216,7 @@ export const loadThreadArtifacts = Effect.fn("threadArtifacts.loadThreadArtifact
   const scanned = extractArtifacts(messages, workingDraft ?? undefined);
   if (!workingArtifact || !workingDraft) {
     return {
+      messages,
       artifacts: scanned,
       workingArtifact,
       working: null,
@@ -222,6 +224,7 @@ export const loadThreadArtifacts = Effect.fn("threadArtifacts.loadThreadArtifact
   }
   const { artifacts, artifact, version } = withDraft(scanned, workingDraft);
   return {
+    messages,
     artifacts,
     workingArtifact,
     working: {
