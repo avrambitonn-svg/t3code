@@ -1067,8 +1067,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                   e.stopPropagation();
                   return;
                 }
-                const rtlColumns =
-                  props.additiveSelection && pickerContentRef.current?.matches(":dir(rtl)");
+                const rtlColumns = pickerContentRef.current?.matches(":dir(rtl)");
                 if (
                   showSidebar &&
                   !e.altKey &&

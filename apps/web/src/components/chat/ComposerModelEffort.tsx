@@ -433,7 +433,8 @@ function OptionMenuRow(props: {
             aria-label={`${descriptor.label}: ${current}`}
             className={cn(OPTION_ROW, "data-popup-open:bg-foreground/[0.09]")}
             onKeyDown={(event) => {
-              if (event.key !== "ArrowRight") return;
+              const forward = event.currentTarget.matches(":dir(rtl)") ? "ArrowLeft" : "ArrowRight";
+              if (event.key !== forward) return;
               event.preventDefault();
               event.stopPropagation();
               setOpen(true);
@@ -444,12 +445,12 @@ function OptionMenuRow(props: {
         <OptionRowText label={descriptor.label} value={current} />
         <ChevronRightIcon
           aria-hidden="true"
-          className="-me-1 size-3.5 shrink-0 text-muted-foreground"
+          className="-me-1 size-3.5 shrink-0 text-muted-foreground rtl:-scale-x-100"
         />
       </MenuTrigger>
       <MenuPopup
         ref={popupRef}
-        side="right"
+        side="inline-end"
         align="start"
         sideOffset={6}
         // A full-width column on phones leaves no room beside it, so fall below or above.
@@ -470,7 +471,9 @@ function OptionMenuRow(props: {
           }
         }}
         onKeyDown={(event) => {
-          if (event.key !== "ArrowLeft") return;
+          // The popup portals out of the picker, so the trigger tells the reading direction.
+          const back = triggerRef.current?.matches(":dir(rtl)") ? "ArrowRight" : "ArrowLeft";
+          if (event.key !== back) return;
           event.preventDefault();
           event.stopPropagation();
           setOpen(false);

@@ -575,10 +575,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                       event.target.closest("input, [role=switch]")
                     )
                       return;
-                    const backKey =
-                      props.additiveSelection && event.currentTarget.matches(":dir(rtl)")
-                        ? "ArrowRight"
-                        : "ArrowLeft";
+                    const backKey = event.currentTarget.matches(":dir(rtl)")
+                      ? "ArrowRight"
+                      : "ArrowLeft";
                     if (
                       !escape &&
                       (event.key !== backKey || event.altKey || event.ctrlKey || event.metaKey)

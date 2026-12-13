@@ -184,7 +184,8 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
       orientation="vertical"
       onKeyDown={(event) => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        if (event.key === "ArrowRight") {
+        const toSearch = event.currentTarget.matches(":dir(rtl)") ? "ArrowLeft" : "ArrowRight";
+        if (event.key === toSearch) {
           event.preventDefault();
           props.onFocusSearch();
           return;
