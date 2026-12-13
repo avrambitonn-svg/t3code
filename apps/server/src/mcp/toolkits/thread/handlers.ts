@@ -672,7 +672,25 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         matches.sort(
           (left, right) => (left.entry.origin?.fence ?? -1) - (right.entry.origin?.fence ?? -1),
         );
-        if (matches.length === 0) {
+        // Honor optional `key`/`title` filters when disambiguating a multi-artifact message.
+        let filteredMatches = matches;
+        if (filteredMatches.length > 0 && (input.key !== undefined || input.title !== undefined)) {
+          const matchedArtifacts = Array.from(
+            new Set(filteredMatches.map((candidate) => candidate.artifact)),
+          );
+          const resolved = findThreadArtifact(matchedArtifacts, {
+            key: input.key,
+            title: input.title,
+          });
+          if (resolved.status === "found") {
+            filteredMatches = filteredMatches.filter(
+              (candidate) => candidate.artifact === resolved.artifact,
+            );
+          } else if (resolved.status === "not_found") {
+            filteredMatches = [];
+          }
+        }
+        if (filteredMatches.length === 0) {
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
             message: `No artifact version found for message ${input.messageId}${
@@ -680,8 +698,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             }.`,
           });
         }
-        if (matches.length > 1) {
-          const choices = matches
+        if (filteredMatches.length > 1) {
+          const choices = filteredMatches
             .map(
               (candidate) =>
                 `${candidate.artifact.key} ("${candidate.artifact.title}", fence=${candidate.entry.origin?.fence ?? "answer"})`,
@@ -692,7 +710,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             message: `Multiple artifacts found in message ${input.messageId}. Pass fence (or key) to choose one: ${choices}.`,
           });
         }
-        const matched = matches[0]!;
+        const matched = filteredMatches[0]!;
         const sliced = sliceArtifactCode(
           matched.entry.code,
           input.offset ?? 0,
@@ -716,10 +734,22 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           },
         };
       }
-      const artifact =
-        input.working === true
-          ? (state.working?.artifact ?? null)
-          : findThreadArtifact(state.artifacts, { key: input.key, title: input.title });
+      let artifact: (typeof state.artifacts)[number] | null = null;
+      if (input.working === true) {
+        artifact = state.working?.artifact ?? null;
+      } else {
+        const lookup = findThreadArtifact(state.artifacts, { key: input.key, title: input.title });
+        if (lookup.status === "ambiguous") {
+          const choices = lookup.candidates
+            .map((item) => `${item.key} ("${item.title}")`)
+            .join(", ");
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: `Multiple artifacts match. Pass key to choose one: ${choices}.`,
+          });
+        }
+        artifact = lookup.status === "found" ? lookup.artifact : null;
+      }
       if (!artifact) {
         const available = state.artifacts.map((item) => `${item.key} ("${item.title}")`).join(", ");
         return yield* new OrchestratorMcpFailure({

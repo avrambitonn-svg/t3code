@@ -31,16 +31,19 @@ const MAX_PAGES = 50;
 export const WORKING_ARTIFACT_INLINE_MAX_CHARS = 32_000;
 export const DEFAULT_ARTIFACT_READ_MAX_CHARS = 20_000;
 
-export interface ThreadArtifactReader<E = unknown> {
+export interface ThreadArtifactReader<E = unknown> extends Partial<WorkingArtifactDirectReader<E>> {
   readonly getTimelinePage: (
     threadId: ThreadId,
     options: ProjectionTimelinePageOptions,
   ) => Effect.Effect<ProjectionTimelinePage, E>;
   readonly getThreadRecords: (
     threadId: ThreadId,
-    fields: ReadonlyArray<"runs">,
-    filter?: { readonly runIds?: ReadonlyArray<RunId> },
-  ) => Effect.Effect<{ readonly runs: ReadonlyArray<OrchestrationV2Run> }, E>;
+    fields: ReadonlyArray<"messages" | "runs">,
+    filter?: {
+      readonly messageIds?: ReadonlyArray<MessageId>;
+      readonly runIds?: ReadonlyArray<RunId>;
+    },
+  ) => Effect.Effect<WorkingArtifactThreadRecords, E>;
 }
 
 type WorkingArtifactMessageRecord = Pick<
@@ -112,7 +115,11 @@ function adjustEndBoundary(text: string, start: number, end: number): number {
   if (end >= text.length) return text.length;
   if (end <= start) return start;
   const last = text.charCodeAt(end - 1);
-  return last >= 0xd800 && last <= 0xdbff ? end - 1 : end;
+  if (last >= 0xd800 && last <= 0xdbff) {
+    // Include the trailing low surrogate when backing up would stall at `start`.
+    return end - 1 > start ? end - 1 : Math.min(text.length, end + 1);
+  }
+  return end;
 }
 
 export function sliceArtifactCode(
@@ -150,7 +157,7 @@ export function versionIsWorking(
 
 export const loadThreadArtifacts = Effect.fn("threadArtifacts.loadThreadArtifacts")(function* <E>(
   reader: ThreadArtifactReader<E>,
-  thread: Pick<OrchestrationV2AppThread, "id" | "workingArtifact">,
+  thread: Pick<OrchestrationV2AppThread, "id" | "workingArtifact" | "forkedFrom">,
 ) {
   const rows: Array<{
     readonly sourceThreadId: ThreadId;
@@ -194,7 +201,7 @@ export const loadThreadArtifacts = Effect.fn("threadArtifacts.loadThreadArtifact
     const { runs } = yield* reader.getThreadRecords(sourceThreadId, ["runs"], {
       runIds: [...runIds],
     });
-    for (const run of runs) {
+    for (const run of runs ?? []) {
       runsByKey.set(`${sourceThreadId}:${run.id}`, run);
     }
   }
@@ -212,7 +219,12 @@ export const loadThreadArtifacts = Effect.fn("threadArtifacts.loadThreadArtifact
   });
 
   const workingArtifact = thread.workingArtifact ?? null;
-  const workingDraft = workingArtifact ? resolveWorkingArtifact(messages, workingArtifact) : null;
+  let workingDraft = workingArtifact ? resolveWorkingArtifact(messages, workingArtifact) : null;
+  // A thread longer than MAX_PAGES may hold the pinned message past the scan window; look it up directly.
+  if (workingArtifact && !workingDraft && typeof reader.getThreadRecords === "function") {
+    const direct = yield* loadWorkingArtifactDirect(reader, thread);
+    if (direct) workingDraft = direct.draft;
+  }
   const scanned = extractArtifacts(messages, workingDraft ?? undefined);
   if (!workingArtifact || !workingDraft) {
     return {
@@ -237,53 +249,110 @@ export const loadThreadArtifacts = Effect.fn("threadArtifacts.loadThreadArtifact
   } satisfies ThreadArtifactsState;
 });
 
+export type ThreadArtifactMatch =
+  | { readonly status: "found"; readonly artifact: Artifact }
+  | { readonly status: "ambiguous"; readonly candidates: ReadonlyArray<Artifact> }
+  | { readonly status: "not_found" };
+
+function pickUnique(candidates: ReadonlyArray<Artifact>): ThreadArtifactMatch | null {
+  if (candidates.length === 1) return { status: "found", artifact: candidates[0]! };
+  if (candidates.length > 1) return { status: "ambiguous", candidates };
+  return null;
+}
+
 export function findThreadArtifact(
   artifacts: ReadonlyArray<Artifact>,
   query: { readonly key?: string | undefined; readonly title?: string | undefined },
-): Artifact | null {
+): ThreadArtifactMatch {
   if (query.key !== undefined) {
     const key = query.key.trim();
-    const exact = artifacts.find((candidate) => candidate.key === key);
+    const exact = pickUnique(artifacts.filter((candidate) => candidate.key === key));
     if (exact) return exact;
     const lower = key.toLowerCase();
-    const byLower = artifacts.find((candidate) => candidate.key.toLowerCase() === lower);
+    const byLower = pickUnique(
+      artifacts.filter((candidate) => candidate.key.toLowerCase() === lower),
+    );
     if (byLower) return byLower;
     const explicitIdKey = /^(html|svg|react|markdown):id:(.+)$/i.exec(key);
     if (explicitIdKey) {
       const wantedKind = explicitIdKey[1]!.toLowerCase();
       const wantedId = normalizeArtifactId(explicitIdKey[2]!);
       if (wantedId) {
-        const byExplicitKey = artifacts.find(
-          (candidate) => candidate.kind === wantedKind && candidate.id === wantedId,
+        const byExplicitKey = pickUnique(
+          artifacts.filter(
+            (candidate) => candidate.kind === wantedKind && candidate.id === wantedId,
+          ),
         );
         if (byExplicitKey) return byExplicitKey;
       }
     }
+    // Direct working-artifact lookup computes `<kind>:<slug>` from the pinned version's own title,
+    // which may differ slightly from the earlier version's canonical bucket key.
+    const typedTitleKey = /^(html|svg|react|markdown):(.+)$/i.exec(key);
+    if (typedTitleKey && !typedTitleKey[2]!.toLowerCase().startsWith("id:")) {
+      const wantedKind = typedTitleKey[1]!.toLowerCase();
+      const wantedSlug = normalizeArtifactTitleKey(typedTitleKey[2]!);
+      const bySimilarKey = pickUnique(
+        artifacts.filter((candidate) => {
+          if (
+            candidate.kind !== wantedKind ||
+            candidate.key.startsWith("answer:") ||
+            candidate.untitled
+          ) {
+            return false;
+          }
+          if (areSimilarArtifactTitles(normalizeArtifactTitleKey(candidate.title), wantedSlug)) {
+            return true;
+          }
+          const keyPrefix = `${wantedKind}:`;
+          if (candidate.key.startsWith(keyPrefix) && !candidate.key.startsWith(`${keyPrefix}id:`)) {
+            return areSimilarArtifactTitles(
+              normalizeArtifactTitleKey(candidate.key.slice(keyPrefix.length)),
+              wantedSlug,
+            );
+          }
+          return false;
+        }),
+      );
+      if (bySimilarKey) return bySimilarKey;
+    }
     const normalizedId = normalizeArtifactId(key);
     if (normalizedId) {
-      const byId = artifacts.filter((candidate) => candidate.id === normalizedId);
-      if (byId.length === 1) return byId[0]!;
+      const byId = pickUnique(artifacts.filter((candidate) => candidate.id === normalizedId));
+      if (byId) return byId;
     }
-    return null;
+    return { status: "not_found" };
   }
   if (query.title !== undefined) {
     const title = query.title.trim();
     const lower = title.toLowerCase();
-    const exact = artifacts.find((candidate) => candidate.title.toLowerCase() === lower);
-    if (exact) return exact;
-    const byNormalizedKey = artifacts.find(
-      (candidate) => artifactKey({ kind: candidate.kind, title }) === candidate.key,
+    const exact = pickUnique(
+      artifacts.filter((candidate) => candidate.title.toLowerCase() === lower),
     );
-    if (byNormalizedKey) return byNormalizedKey;
+    if (exact) return exact;
     const normalizedQuery = normalizeArtifactTitleKey(title);
-    const bySimilar = artifacts.find((candidate) =>
-      areSimilarArtifactTitles(normalizeArtifactTitleKey(candidate.title), normalizedQuery),
+    const byNormalized = pickUnique(
+      artifacts.filter(
+        (candidate) =>
+          artifactKey({ kind: candidate.kind, title }) === candidate.key ||
+          normalizeArtifactTitleKey(candidate.title) === normalizedQuery,
+      ),
+    );
+    if (byNormalized) return byNormalized;
+    const bySimilar = pickUnique(
+      artifacts.filter(
+        (candidate) =>
+          !candidate.untitled &&
+          areSimilarArtifactTitles(normalizeArtifactTitleKey(candidate.title), normalizedQuery),
+      ),
     );
     if (bySimilar) return bySimilar;
-    const partial = artifacts.filter((candidate) => candidate.title.toLowerCase().includes(lower));
-    if (partial.length === 1) return partial[0]!;
+    const partial = pickUnique(
+      artifacts.filter((candidate) => candidate.title.toLowerCase().includes(lower)),
+    );
+    if (partial) return partial;
   }
-  return null;
+  return { status: "not_found" };
 }
 
 export function workingArtifactDeliveryKey(ref: WorkingArtifact): string {

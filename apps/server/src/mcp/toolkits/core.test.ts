@@ -49,6 +49,8 @@ import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
 import {
   findThreadArtifact,
   formatWorkingArtifactContext,
+  loadThreadArtifacts,
+  sliceArtifactCode,
 } from "../../orchestration-v2/threadArtifacts.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
@@ -1427,6 +1429,18 @@ it.effect(
           messageId: multiMessageId,
         },
       });
+      // `key` also disambiguates a multi-artifact message, matching the error message's hint.
+      const bravoByKey = yield* call({
+        messageId: multiMessageId,
+        key: "html:bravo",
+      });
+      expect(bravoByKey.isError).toBe(false);
+      expect(bravoByKey.structuredContent).toMatchObject({
+        artifact: {
+          key: "html:bravo",
+          messageId: multiMessageId,
+        },
+      });
 
       // An unpinned assistant reply opened as a document (`fence: null`) stays readable by citation.
       const unpinnedAnswer = yield* call({ messageId: answerMessageId, fence: null });
@@ -1500,7 +1514,112 @@ it.effect(
         },
       ]);
       expect(promoted).toHaveLength(1);
-      expect(findThreadArtifact(promoted, { key: "html:id:second" })?.key).toBe("html:dashboard");
+      expect(findThreadArtifact(promoted, { key: "html:id:second" })).toMatchObject({
+        status: "found",
+        artifact: { key: "html:dashboard" },
+      });
+
+      // A direct-lookup key from a typo'd later title ("html:dashboad") still finds "html:dashboard".
+      const typoVersions = extractArtifacts([
+        {
+          id: MessageId.make("d1"),
+          text: '```html title="Dashboard"\n<html><body>1</body></html>\n```',
+        },
+        {
+          id: MessageId.make("d2"),
+          text: '```html title="Dashboad"\n<html><body>2</body></html>\n```',
+        },
+      ]);
+      expect(findThreadArtifact(typoVersions, { key: "html:dashboad" })).toMatchObject({
+        status: "found",
+        artifact: { key: "html:dashboard" },
+      });
+
+      // Ambiguous title lookup never picks an arbitrary first artifact regardless of message order.
+      const dual = extractArtifacts([
+        {
+          id: MessageId.make("l1"),
+          text: '```html title="Dashboard" id=left\n<html><body>L</body></html>\n```',
+        },
+        {
+          id: MessageId.make("r1"),
+          text: '```html title="Dashboard" id=right\n<html><body>R</body></html>\n```',
+        },
+      ]);
+      expect(findThreadArtifact(dual, { title: "Dashboard" })).toMatchObject({
+        status: "ambiguous",
+      });
+
+      // Slicing a surrogate-pair emoji with maxChars=1 still makes forward progress.
+      expect(sliceArtifactCode("😀a", 0, 1)).toEqual({
+        code: "😀",
+        codeLength: 3,
+        truncated: true,
+        nextOffset: 2,
+      });
+      expect(sliceArtifactCode("😀a", 2, 1)).toEqual({
+        code: "a",
+        codeLength: 3,
+        truncated: false,
+        nextOffset: null,
+      });
+
+      // A pinned working artifact beyond MAX_PAGES (10,000 items) is still found via direct fallback.
+      let scannedPages = 0;
+      const beyondCap = yield* loadThreadArtifacts(
+        {
+          getTimelinePage: (_id, opts) => {
+            scannedPages += 1;
+            return Effect.succeed({
+              items: Array.from({ length: 200 }, (_, i) => ({
+                position: (opts.afterPosition ?? -1) + 1 + i,
+                visibility: "local" as const,
+                sourceThreadId: threadId,
+                sourceItemId: TurnItemId.make(`u-${scannedPages}-${i}`),
+                item: {
+                  id: TurnItemId.make(`u-${scannedPages}-${i}`),
+                  threadId,
+                  runId: null,
+                  nodeId: null,
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: i,
+                  status: "completed" as const,
+                  title: null,
+                  startedAt: shell.createdAt,
+                  completedAt: shell.updatedAt,
+                  updatedAt: shell.updatedAt,
+                  type: "assistant_message" as const,
+                  messageId: MessageId.make(`u-${scannedPages}-${i}`),
+                  text: "filler",
+                  streaming: false,
+                },
+              })),
+              totalItems: 10_200,
+              hasMore: scannedPages < 51,
+              hasEarlier: false,
+            });
+          },
+          getThreadRecords: () =>
+            Effect.succeed({
+              thread: projection.thread,
+              messages: [
+                {
+                  id: v1MessageId,
+                  role: "assistant" as const,
+                  text: v1Text,
+                  runId: v1RunId,
+                },
+              ],
+              runs,
+            }),
+        },
+        projection.thread,
+      );
+      expect(scannedPages).toBe(50);
+      expect(beyondCap.working?.draft.title).toBe("Model Picker");
     }).pipe(
       Effect.provide(
         layerThreadToolkit.pipe(
