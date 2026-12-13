@@ -34,6 +34,7 @@ import {
 import { artifactVersionErrorKey, useArtifactStore } from "../../artifacts/artifactStore";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useTheme } from "../../hooks/useTheme";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { useQuietThreadProjection, useTimelineVisibleTurnItems } from "../../state/entities";
 import { useMessageHistory } from "../chat/citationProcedure";
 import { ArtifactText } from "./ArtifactText";
@@ -74,6 +75,7 @@ function ArtifactFrame(props: {
   const { kind, code, language, dark, onError } = props;
   const frameToken = useId();
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const ownerWindow = useOwnerWindow();
   const reportError = useEffectEvent((message: string) => {
     onError?.(message);
   });
@@ -109,9 +111,9 @@ function ArtifactFrame(props: {
       const reported = parseArtifactPreviewErrorMessage(event.data, frameToken);
       if (reported) reportError(reported);
     };
-    window.addEventListener("message", handleMessage);
-    return () => window.removeEventListener("message", handleMessage);
-  }, [frameToken]);
+    ownerWindow.addEventListener("message", handleMessage);
+    return () => ownerWindow.removeEventListener("message", handleMessage);
+  }, [frameToken, ownerWindow]);
 
   if (state === null) {
     return (

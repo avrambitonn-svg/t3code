@@ -88,19 +88,21 @@ function errorReporterScript(frameToken: string): string {
   var frameToken = ${JSON.stringify(frameToken)};
   function show(message) {
     var text = String(message);
-    var box = document.getElementById("__artifact_error");
-    if (!box) {
-      box = document.createElement("pre");
-      box.id = "__artifact_error";
-      box.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;margin:0;padding:12px 14px;max-height:45%;overflow:auto;white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#7f1d1d;background:#fef2f2;border:1px solid #fca5a5;border-radius:10px;z-index:2147483647";
-      (document.body || document.documentElement).appendChild(box);
-    }
-    box.textContent = text;
     try {
       window.parent.postMessage(
         { type: ${JSON.stringify(ARTIFACT_PREVIEW_ERROR_MESSAGE_TYPE)}, token: frameToken, message: text },
         "*",
       );
+    } catch (_) {}
+    try {
+      var box = document.getElementById("__artifact_error");
+      if (!box) {
+        box = document.createElement("pre");
+        box.id = "__artifact_error";
+        box.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;margin:0;padding:12px 14px;max-height:45%;overflow:auto;white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#7f1d1d;background:#fef2f2;border:1px solid #fca5a5;border-radius:10px;z-index:2147483647";
+        (document.body || document.documentElement).appendChild(box);
+      }
+      box.textContent = text;
     } catch (_) {}
   }
   window.__artifactError = show;
