@@ -319,6 +319,8 @@ export function ComposerModelPicker({
   }
   const discussion = multipleModelsEnabled && (explicitDiscussion || hasRoom);
   const roster = multipleModelSelections ?? [selectedModelSelection];
+  // Single keeps the last discussion's seats, so Discussion brings them back.
+  const [savedRoster, setSavedRoster] = useState<ReadonlyArray<ModelSelection> | null>(null);
   const applyRoster = (next: ReadonlyArray<ModelSelection>, keepDiscussion = true) => {
     const first = next[0];
     if (!first || pickerProps.disabled) return;
@@ -386,7 +388,9 @@ export function ComposerModelPicker({
                   type="button"
                   aria-pressed={!discussion}
                   onClick={() => {
-                    if (discussion) applyRoster(roster.slice(0, 1), false);
+                    if (!discussion) return;
+                    if (roster.length > 1) setSavedRoster(roster);
+                    applyRoster(roster.slice(0, 1), false);
                   }}
                   className="rounded-md px-2 py-1 hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary"
                 >
@@ -395,7 +399,18 @@ export function ComposerModelPicker({
                 <button
                   type="button"
                   aria-pressed={discussion}
-                  onClick={() => setExplicitDiscussion(true)}
+                  onClick={() => {
+                    if (discussion) return;
+                    setExplicitDiscussion(true);
+                    if (!savedRoster) return;
+                    const current = selectedModelSelection;
+                    const seated = savedRoster.some(
+                      (seat) =>
+                        seat.instanceId === current.instanceId && seat.model === current.model,
+                    );
+                    setSavedRoster(null);
+                    applyRoster(seated ? savedRoster : [current, ...savedRoster]);
+                  }}
                   className="rounded-md px-2 py-1 hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary"
                 >
                   <T>Discussion</T>
