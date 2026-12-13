@@ -306,9 +306,8 @@ export interface PromoteQueuedRunInput extends ThreadCommandInput {
   readonly targetRunId: RunId;
 }
 
-export interface CancelQueuedRunInput extends ThreadCommandInput {
-  readonly runId: RunId;
-}
+export type CancelQueuedRunInput = ThreadCommandInput &
+  ({ readonly runId: RunId } | { readonly messageId: MessageId });
 
 export interface ReorderQueuedRunInput extends ThreadCommandInput {
   readonly runId: RunId;
@@ -1304,11 +1303,20 @@ export const promoteQueuedRun = Effect.fn("EnvironmentCommands.promoteQueuedRun"
 export const cancelQueuedRun = Effect.fn("EnvironmentCommands.cancelQueuedRun")(function* (
   input: CancelQueuedRunInput,
 ) {
+  // The dispatch receipt may precede the thread subscription. Resolve the run
+  // on the same serial command lane, after the corresponding send.
+  const runId =
+    "runId" in input
+      ? input.runId
+      : (yield* getProjection(input.threadId, { fields: ["runs"] })).runs.find(
+          (run) => run.userMessageId === input.messageId && run.status === "queued",
+        )?.id;
+  if (runId === undefined) return { sequence: 0 };
   return yield* dispatch({
     type: "queued-run.cancel",
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,
-    runId: input.runId,
+    runId,
   });
 });
 

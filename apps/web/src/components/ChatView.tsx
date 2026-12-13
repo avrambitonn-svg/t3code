@@ -2242,11 +2242,14 @@ export default function ChatView(props: ChatViewProps) {
       !readEnvironmentScope(activeThread.environmentId, AuthOrchestrationOperateScope)
     )
       return;
-    await stopRoomDebate(scopeThreadRef(environmentId, activeThread.id));
+    // Both commands use the thread's serial lane. Schedule Stop immediately
+    // behind cancellation even if a queue command fails.
+    const draining = stopRoomDebate(scopeThreadRef(environmentId, activeThread.id));
     const result = await interruptThreadTurn({
       environmentId,
       input: { threadId: activeThread.id },
     });
+    await draining;
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       setThreadError(

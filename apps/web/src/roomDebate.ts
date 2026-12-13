@@ -1,7 +1,7 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { MessageId, ScopedThreadRef } from "@t3tools/contracts";
 
 import {
   parseRoomTurn,
@@ -19,22 +19,29 @@ type Run = Projection["runs"][number];
 
 const STOPPED = new Set<Run["status"]>(["interrupted", "cancelled", "rolled_back"]);
 
-/** Threads whose next round is being queued right now. */
-const queuing = new Map<string, { stopped: boolean; done: Promise<void> }>();
+class RoomQueue {
+  stopped = false;
+  readonly handOffIds: MessageId[] = [];
 
-/** Stop must wait for the outstanding queue command before looking for hand-offs to cancel. */
+  nextId() {
+    const id = newMessageId();
+    this.handOffIds.push(id);
+    return id;
+  }
+}
+
+const queuing = new Map<string, RoomQueue>();
+
 export async function queueRoomTurns(
   key: string,
-  work: (stopped: () => boolean) => Promise<void>,
+  work: (queue: RoomQueue) => Promise<void>,
 ): Promise<void> {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  const pending = { stopped: false, done: promise };
+  const pending = new RoomQueue();
   queuing.set(key, pending);
   try {
-    await work(() => pending.stopped);
+    await work(pending);
   } finally {
     if (queuing.get(key) === pending) queuing.delete(key);
-    resolve();
   }
 }
 
@@ -44,15 +51,17 @@ function debateRuns(debate: RoomDebate, projection: Projection): ReadonlyArray<R
   return projection.runs.filter((run) => run.ordinal >= opening.ordinal);
 }
 
-function queuedRoomRuns(projection: Projection): ReadonlyArray<Run> {
-  const handOffs = new Set(
-    projection.messages
-      .filter((message) => message.role === "user" && parseRoomTurn(message.text) !== null)
-      .map((message) => message.id),
-  );
-  return projection.runs.filter(
-    (run) => run.status === "queued" && handOffs.has(run.userMessageId),
-  );
+function queuedRoomRuns(projection: Projection, known: ReadonlySet<MessageId>): ReadonlyArray<Run> {
+  const queued = projection.runs.filter((run) => run.status === "queued");
+  if (queued.length === 0) return [];
+  const ids = new Set(queued.map((run) => run.userMessageId));
+  const handOffs = new Set(known);
+  for (const message of projection.messages) {
+    if (message.role === "user" && ids.has(message.id) && parseRoomTurn(message.text)) {
+      handOffs.add(message.id);
+    }
+  }
+  return queued.filter((run) => handOffs.has(run.userMessageId));
 }
 
 /** Whether every speaker closed its last turn by saying nothing is left to add. */
@@ -84,22 +93,33 @@ export async function stopRoomDebate(
   options: { readonly interrupt?: boolean } = {},
 ): Promise<void> {
   const threadKey = scopedThreadKey(ref);
+  const debate = useRoomStore.getState().debates[threadKey];
   useRoomStore.getState().endDebate(threadKey);
   const pending = queuing.get(threadKey);
-  if (pending) {
-    pending.stopped = true;
-    await pending.done;
-  }
+  if (pending) pending.stopped = true;
   const structure = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(ref));
-  const waiting = structure ? queuedRoomRuns(structure.projection) : [];
-  for (const run of waiting) {
-    await runAtomCommand(
-      appAtomRegistry,
-      threadEnvironment.cancelQueuedRun,
-      { environmentId: ref.environmentId, input: { threadId: ref.threadId, runId: run.id } },
-      { reportFailure: false },
-    );
+  const projection = structure?.projection;
+  const missing = new Set([...(debate?.handOffIds ?? []), ...(pending?.handOffIds ?? [])]);
+  const waiting = projection ? queuedRoomRuns(projection, missing) : [];
+  if (missing.size) {
+    for (const run of projection?.runs ?? []) missing.delete(run.userMessageId);
   }
+  // Enqueue all cancellations immediately on the thread's serial command lane.
+  // Stop should not wait for the room's send loop or for projection delivery.
+  const targets = [
+    ...waiting.map((run) => ({ runId: run.id })),
+    ...Array.from(missing, (messageId) => ({ messageId })),
+  ];
+  await Promise.all(
+    targets.map((target) =>
+      runAtomCommand(
+        appAtomRegistry,
+        threadEnvironment.cancelQueuedRun,
+        { environmentId: ref.environmentId, input: { threadId: ref.threadId, ...target } },
+        { reportFailure: false },
+      ),
+    ),
+  );
   if (options.interrupt) {
     await runAtomCommand(
       appAtomRegistry,
@@ -111,30 +131,35 @@ export async function stopRoomDebate(
 }
 
 /** Hands the floor to one speaker for the closing summary: the judge when there is one. */
-export async function queueRoomSummary(debate: RoomDebate): Promise<void> {
+async function queueRoomSummary(debate: RoomDebate): Promise<void> {
   const speaker =
     debate.speakers.find((candidate) => candidate.role === "judge") ?? debate.speakers[0];
   if (!speaker) return;
-  await runAtomCommand(
-    appAtomRegistry,
-    threadEnvironment.startTurn,
-    {
-      environmentId: debate.environmentId,
-      input: {
-        threadId: debate.threadId,
-        message: {
-          messageId: newMessageId(),
-          role: "user",
-          text: roomSummaryText(speaker.label),
-          attachments: [],
+  await queueRoomTurns(
+    scopedThreadKey(scopeThreadRef(debate.environmentId, debate.threadId)),
+    async (queue) => {
+      await runAtomCommand(
+        appAtomRegistry,
+        threadEnvironment.startTurn,
+        {
+          environmentId: debate.environmentId,
+          input: {
+            threadId: debate.threadId,
+            message: {
+              messageId: queue.nextId(),
+              role: "user",
+              text: roomSummaryText(speaker.label),
+              attachments: [],
+            },
+            modelSelection: speaker.selection,
+            runtimeMode: debate.runtimeMode,
+            interactionMode: debate.interactionMode,
+            dispatchMode: "queue",
+          },
         },
-        modelSelection: speaker.selection,
-        runtimeMode: debate.runtimeMode,
-        interactionMode: debate.interactionMode,
-        dispatchMode: "queue",
-      },
+        { reportFailure: false },
+      );
     },
-    { reportFailure: false },
   );
 }
 
@@ -190,16 +215,15 @@ export async function advanceRoomDebate(
     roundReachedConsensus(debate, ref, runs)
   ) {
     useRoomStore.getState().endDebate(threadKey);
-    if (useRoomStore.getState().summaryEnabled)
-      await queueRoomTurns(threadKey, () => queueRoomSummary(debate));
+    if (useRoomStore.getState().summaryEnabled) await queueRoomSummary(debate);
     return;
   }
 
-  await queueRoomTurns(threadKey, async (stopped) => {
+  await queueRoomTurns(threadKey, async (queue) => {
     const round = debate.round + 1;
 
     for (const speaker of debate.speakers) {
-      if (stopped()) return;
+      if (queue.stopped) return;
       const result = await runAtomCommand(
         appAtomRegistry,
         threadEnvironment.startTurn,
@@ -208,7 +232,7 @@ export async function advanceRoomDebate(
           input: {
             threadId: debate.threadId,
             message: {
-              messageId: newMessageId(),
+              messageId: queue.nextId(),
               role: "user",
               text: roomTurnText(speaker.label, round, speaker.role ?? null),
               attachments: [],
@@ -222,12 +246,16 @@ export async function advanceRoomDebate(
         { reportFailure: false },
       );
       if (result._tag === "Failure") {
-        if (!stopped()) useRoomStore.getState().endDebate(threadKey);
+        if (!queue.stopped) useRoomStore.getState().endDebate(threadKey);
         return;
       }
     }
-    if (!stopped()) {
-      useRoomStore.getState().updateDebate(threadKey, (current) => ({ ...current, round }));
+    if (!queue.stopped) {
+      useRoomStore.getState().updateDebate(threadKey, (current) => ({
+        ...current,
+        round,
+        handOffIds: queue.handOffIds,
+      }));
     }
   });
 }

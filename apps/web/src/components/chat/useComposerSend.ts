@@ -1727,17 +1727,17 @@ export function useComposerSend(input: ComposerSendInput) {
       const seating =
         roundTableSelections === null
           ? undefined
-          : queueRoomTurns(scopedThreadKey(roomThreadRef), async (stopped) => {
+          : queueRoomTurns(scopedThreadKey(roomThreadRef), async (queue) => {
               // Queued in order, so each speaker answers after the one before and sees its reply.
               if ((await startPromise)._tag === "Failure") return;
               for (const follower of roundTableFollowers) {
-                if (stopped()) return;
+                if (queue.stopped) return;
                 const followerResult = await startThreadTurn({
                   environmentId,
                   input: {
                     threadId: threadIdForSend,
                     message: {
-                      messageId: newMessageId(),
+                      messageId: queue.nextId(),
                       role: "user",
                       text: follower.text,
                       attachments: [],
@@ -1757,7 +1757,7 @@ export function useComposerSend(input: ComposerSendInput) {
                 }
               }
               const firstSpeaker = multipleTargets[0];
-              if (!stopped() && firstSpeaker) {
+              if (!queue.stopped && firstSpeaker) {
                 useRoomStore.getState().startDebate(scopedThreadKey(roomThreadRef), {
                   environmentId,
                   threadId: threadIdForSend,
@@ -1779,6 +1779,7 @@ export function useComposerSend(input: ComposerSendInput) {
                   runtimeMode,
                   interactionMode: DEFAULT_INTERACTION_MODE,
                   round: 1,
+                  handOffIds: queue.handOffIds,
                   openingMessageId: messageIdForSend,
                 });
               }

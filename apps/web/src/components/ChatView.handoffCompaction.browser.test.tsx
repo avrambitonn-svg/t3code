@@ -1,6 +1,7 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
   ThreadId,
+  ORCHESTRATION_V2_WS_METHODS,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
@@ -8,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -27,6 +29,8 @@ import {
   dispatchedCommands,
   installFakeEnvironment,
   publishThread,
+  answerRpc,
+  projectionOf,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
@@ -381,6 +385,7 @@ function trackRoom(thread: ReturnType<typeof roomThread>, round = 1) {
     environmentId: ENVIRONMENT_ID,
     threadId: thread.id,
     openingMessageId: thread.runs[0]!.userMessageId,
+    handOffIds: thread.runs.slice(1).map((run) => run.userMessageId),
     speakers: thread.runs
       .slice(0, 3)
       .map((run, index) => ({ label: "speaker " + index, selection: run.modelSelection })),
@@ -492,4 +497,29 @@ it("lets the server advance after a failure without cancelling or dispatching an
     ),
   ).toEqual([]);
   expect(dispatchedCommands().filter((c) => c.type === "message.dispatch")).toHaveLength(3);
+});
+
+it("cancels an acknowledged room turn before the subscription catches up", async () => {
+  const thread = roomThread("late-room", ["running", "queued", "queued"]);
+  using _environment = installFakeEnvironment([roomThread(thread.id, ["running", "queued"])], {
+    acceptCommands: true,
+  });
+  using _projection = answerRpc(ORCHESTRATION_V2_WS_METHODS.getThreadProjection, () =>
+    Effect.succeed(projectionOf(thread)),
+  );
+  await using _app = await renderRoom(thread);
+  await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+  using _room = trackRoom(thread);
+  await page.getByRole("button", { name: "Stop generation" }).click();
+  await vi.waitFor(() =>
+    expect(
+      dispatchedCommands().filter(
+        (c) => c.type === "queued-run.cancel" || c.type === "thread.stop",
+      ),
+    ).toMatchObject([
+      { type: "queued-run.cancel", runId: thread.runs[1]!.id },
+      { type: "queued-run.cancel", runId: thread.runs[2]!.id },
+      { type: "thread.stop" },
+    ]),
+  );
 });

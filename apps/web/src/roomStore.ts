@@ -34,6 +34,8 @@ export interface RoomDebate {
   readonly round: number;
   /** The user message that opened the room turn; the debate is every run from it on. */
   readonly openingMessageId: MessageId;
+  /** Latest round's hand-offs, including sends not yet visible in the subscription. */
+  readonly handOffIds: readonly MessageId[];
 }
 
 interface RoomStore {
