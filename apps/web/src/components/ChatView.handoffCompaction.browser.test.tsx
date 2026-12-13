@@ -297,6 +297,9 @@ it("sends each discussion seat at its own reasoning level", async () => {
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("button", { name: seat })).toBeVisible();
   }
+  // Removing from the search results must restore the configured seat, including its level.
+  await page.getByRole("option", { name: /GPT-5.4/ }).click();
+  await page.getByRole("button", { name: "Undo remove" }).click();
   await userEvent.keyboard("{Escape}");
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(document.querySelector("[data-round-table-order]")).toBeNull());

@@ -321,12 +321,13 @@ export function ComposerModelPicker({
   const roster = multipleModelSelections ?? [selectedModelSelection];
   // Single keeps the last discussion's seats, so Discussion brings them back.
   const [savedRoster, setSavedRoster] = useState<ReadonlyArray<ModelSelection> | null>(null);
+  const [removed, setRemoved] = useState<{ seat: ModelSelection; index: number } | null>(null);
   const applyRoster = (next: ReadonlyArray<ModelSelection>, keepDiscussion = true) => {
     const first = next[0];
-    if (!first || pickerProps.disabled) return;
+    if (!first || pickerProps.disabled) return false;
     if (next.length > 1) {
       onMultipleModelSelectionsChange(next);
-      return;
+      return true;
     }
     // The send path treats any non-null singleton as a separate worktree request.
     if (multipleModelSelections !== null) {
@@ -335,10 +336,17 @@ export function ComposerModelPicker({
         focusComposer: false,
         modelOptions: first.options ?? [],
       });
-      if (!picked) return;
+      if (!picked) return false;
       onMultipleModelSelectionsChange(null);
     }
     setExplicitDiscussion(keepDiscussion);
+    return true;
+  };
+  const removeSeat = (index: number) => {
+    const seat = roster[index];
+    if (seat && applyRoster(roster.filter((_, i) => i !== index))) {
+      setRemoved({ seat, index });
+    }
   };
   const toggleModel = (instanceId: ProviderInstanceId, model: string) => {
     const matchesModel = (selection: ModelSelection) => {
@@ -351,16 +359,25 @@ export function ComposerModelPicker({
       });
       return (resolvedModel?.slug ?? selection.model) === model;
     };
-    const exists = roster.some(matchesModel);
-    const next = exists
-      ? roster.filter((selection) => !matchesModel(selection))
-      : [...roster, createModelSelection(instanceId, model)];
-
-    applyRoster(next);
+    const index = roster.findIndex(matchesModel);
+    if (index !== -1) {
+      removeSeat(index);
+      return;
+    }
+    if (
+      applyRoster([...roster, createModelSelection(instanceId, model)]) &&
+      removed &&
+      matchesModel(removed.seat)
+    )
+      setRemoved(null);
   };
   return (
     <ProviderModelPicker
       {...pickerProps}
+      onOpenChange={(open) => {
+        if (!open) setRemoved(null);
+        pickerProps.onOpenChange?.(open);
+      }}
       effortColumn={
         discussion ? (
           <RoomPanel
@@ -368,6 +385,9 @@ export function ComposerModelPicker({
             selections={roster}
             providerInstanceEntries={instanceEntries}
             onChange={applyRoster}
+            onRemove={removeSeat}
+            undo={removed}
+            onUndo={() => setRemoved(null)}
             soloOptions={effortColumn}
           />
         ) : (
@@ -394,7 +414,7 @@ export function ComposerModelPicker({
                   onClick={() => {
                     if (!discussion) return;
                     if (roster.length > 1) setSavedRoster(roster);
-                    applyRoster(roster.slice(0, 1), false);
+                    if (applyRoster(roster.slice(0, 1), false)) setRemoved(null);
                   }}
                   className="rounded-md px-2 py-1 hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary"
                 >

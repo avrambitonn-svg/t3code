@@ -26,17 +26,22 @@ export function RoundTableOrderStrip({
   selections,
   providerInstanceEntries,
   onChange,
+  onRemove,
+  undo,
+  onUndo,
   soloOptions,
 }: {
   readonly selections: ReadonlyArray<ModelSelection>;
   readonly providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   readonly onChange: (next: ReadonlyArray<ModelSelection>) => void;
+  readonly onRemove: (index: number) => void;
+  readonly undo: { seat: ModelSelection; index: number } | null;
+  readonly onUndo: () => void;
   /** A lone seat is the composer's own model, so its options are the composer's column. */
   readonly soloOptions?: ReactNode;
 }) {
   const gt = useGT();
   const roles = useRoomStore((state) => state.rolesEnabled);
-  const [undo, setUndo] = useState<{ seat: ModelSelection; index: number } | null>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
@@ -96,13 +101,6 @@ export function RoundTableOrderStrip({
     next.splice(to, 0, item);
     onChange(next);
   };
-  const remove = (index: number) => {
-    if (selections.length < 2) return;
-    const seat = selections[index];
-    if (seat) setUndo({ seat, index });
-    onChange(selections.filter((_, candidate) => candidate !== index));
-  };
-
   const open = seats[editing];
   if (editingKey !== null && !open) setEditingKey(null);
   if (open) {
@@ -187,7 +185,7 @@ export function RoundTableOrderStrip({
           className="self-start"
           onClick={() => {
             const at = Math.min(restorable.index, selections.length);
-            setUndo(null);
+            onUndo();
             onChange([...selections.slice(0, at), restorable.seat, ...selections.slice(at)]);
             focusSeat(at);
           }}
@@ -262,7 +260,7 @@ export function RoundTableOrderStrip({
                 if (event.key === "Delete" || event.key === "Backspace") {
                   if (selections.length < 2) return;
                   event.preventDefault();
-                  remove(index);
+                  onRemove(index);
                   focusSeat(Math.min(index, selections.length - 2));
                 } else if (event.key === "Enter" || event.key === " " || event.key === forward) {
                   event.preventDefault();
@@ -356,7 +354,7 @@ export function RoundTableOrderStrip({
                   disabled={selections.length === 1}
                   onClick={() => {
                     focusSeat(Math.min(index, selections.length - 2));
-                    remove(index);
+                    onRemove(index);
                   }}
                 >
                   <XIcon />
