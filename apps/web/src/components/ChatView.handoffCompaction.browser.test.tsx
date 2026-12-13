@@ -123,3 +123,44 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   await vi.waitFor(() => expect(messages()).toContainEqual(sent));
   expect(messages()).toEqual([sent]);
 });
+
+it("keeps discussion active after returning to one participant", async () => {
+  const thread = coldClaudeThread("thread-room");
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
+
+  const claude = page.getByRole("button", { name: "Claude Opus 4.6", exact: true });
+  await claude.click();
+  const discussion = page.getByRole("button", { name: "Discussion", exact: true });
+  await discussion.click();
+  const search = page.getByPlaceholder("Search models...");
+  await userEvent.type(search, "GPT-5.4");
+  const gpt = page.getByRole("option", { name: "GPT-5.4", exact: false });
+  await gpt.click();
+  const count = () => document.querySelector("[data-room-count]")?.textContent;
+  await vi.waitFor(() => expect(count()).toBe("2"));
+  await gpt.click();
+  await vi.waitFor(() => expect(count()).toBe("1"));
+  await userEvent.keyboard("{Escape}");
+  await claude.click();
+  await expect.element(discussion).toHaveAttribute("aria-pressed", "true");
+  await userEvent.clear(search);
+  await userEvent.type(search, "GPT-5.4");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(count()).toBe("2"));
+});

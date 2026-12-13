@@ -295,8 +295,24 @@ export function ComposerModelPicker({
   ) => void;
 }) {
   const { instanceEntries, modelOptionsByInstance } = pickerProps;
+
+  const [explicitDiscussion, setExplicitDiscussion] = useState(false);
+  const discussion =
+    multipleModelsEnabled && (explicitDiscussion || (multipleModelSelections?.length ?? 0) > 1);
+  const roster = multipleModelSelections ?? [selectedModelSelection];
+  const applyRoster = (next: ReadonlyArray<ModelSelection>, keepDiscussion = true) => {
+    const first = next[0];
+    if (!first || pickerProps.disabled) return;
+    setExplicitDiscussion(keepDiscussion);
+    if (next.length > 1) {
+      onMultipleModelSelectionsChange(next);
+      return;
+    }
+    // The send path treats any non-null singleton as a separate worktree request.
+    onMultipleModelSelectionsChange(null);
+    onProviderModelSelect(first.instanceId, first.model, { focusComposer: false });
+  };
   const toggleModel = (instanceId: ProviderInstanceId, model: string) => {
-    const current = multipleModelSelections ?? [selectedModelSelection];
     const matchesModel = (selection: ModelSelection) => {
       if (selection.instanceId !== instanceId) return false;
       const entry = instanceEntries.find((entry) => entry.instanceId === selection.instanceId);
@@ -307,29 +323,52 @@ export function ComposerModelPicker({
       });
       return (resolvedModel?.slug ?? selection.model) === model;
     };
-    const exists = current.some(matchesModel);
+    const exists = roster.some(matchesModel);
     const next = exists
-      ? current.filter((selection) => !matchesModel(selection))
-      : [...current, createModelSelection(instanceId, model)];
-    if (next.length > 1) {
-      onMultipleModelSelectionsChange(next);
-    } else {
-      onMultipleModelSelectionsChange(null);
-      const remaining = next[0] ?? selectedModelSelection;
-      onProviderModelSelect(remaining.instanceId, remaining.model, {
-        focusComposer: false,
-      });
-    }
+      ? roster.filter((selection) => !matchesModel(selection))
+      : [...roster, createModelSelection(instanceId, model)];
+
+    applyRoster(next);
   };
   return (
     <ProviderModelPicker
       {...pickerProps}
       {...(multipleModelsEnabled
         ? {
-            ...(multipleModelSelections !== null
-              ? { selectedModels: multipleModelSelections }
-              : {}),
+            additiveSelection: discussion,
+            ...(discussion ? { selectedModels: roster } : {}),
             onToggleModel: toggleModel,
+            roomControls: (
+              <fieldset
+                disabled={pickerProps.disabled}
+                data-room-controls
+                className="flex shrink-0 items-center gap-1 border-b border-border p-1.5 text-xs"
+              >
+                <button
+                  type="button"
+                  aria-pressed={!discussion}
+                  onClick={() => {
+                    if (discussion) applyRoster(roster.slice(0, 1), false);
+                  }}
+                  className="rounded-md px-2 py-1 hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                >
+                  <T>Single</T>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={discussion}
+                  onClick={() => setExplicitDiscussion(true)}
+                  className="rounded-md px-2 py-1 hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                >
+                  <T>Discussion</T>
+                </button>
+                {discussion && (
+                  <output data-room-count className="rounded bg-muted px-1.5 tabular-nums">
+                    {roster.length}
+                  </output>
+                )}
+              </fieldset>
+            ),
           }
         : {})}
       onInstanceModelChange={(instanceId, model) => {
