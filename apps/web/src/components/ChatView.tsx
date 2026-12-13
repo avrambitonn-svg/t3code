@@ -784,7 +784,9 @@ export default function ChatView(props: ChatViewProps) {
     : (routeCitationKey ?? routeCitationHref ?? "");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restore a linked passage once per navigation, without changing the thread's working version
   useEffect(() => {
-    const citation = routeCitationHref && assistantCitationFromLocation(routeCitationHref);
+    const citation = poppedOut
+      ? popoutCitation?.citation
+      : routeCitationHref && assistantCitationFromLocation(routeCitationHref);
     if (
       !citation ||
       !citation.artifact ||
@@ -795,7 +797,7 @@ export default function ChatView(props: ChatViewProps) {
     const ref = { environmentId, threadId };
     useArtifactStore.getState().select(scopedThreadKey(ref), { citation, key: citationActivation });
     useRightPanelStore.getState().open(ref, "artifact");
-  }, [routeCitationHref, citationActivation, environmentId, threadId]);
+  }, [poppedOut, popoutCitation, routeCitationHref, citationActivation, environmentId, threadId]);
   const citationRequest = (
     locationCitation &&
     !locationCitation.artifact &&

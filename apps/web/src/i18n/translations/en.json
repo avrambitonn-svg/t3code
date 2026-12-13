@@ -23153,12 +23153,7 @@
   "298d1bde4dcde6d5": "Web page",
   "dc8560e313d0d2f2": "React component",
   "bbb056dfb2f5537f": "Artifacts",
-  "734920ad6e3d5823": [
-    "Open artifact: ",
-    [
-      "title"
-    ]
-  ],
+  "734920ad6e3d5823": ["Open artifact: ", ["title"]],
   "19ab91d7b42315a0": "Web page",
   "2078f9659d6a9e4d": "SVG image",
   "45a1fbfb5d32d896": "React component",
@@ -23192,35 +23187,15 @@
   "bea3fc7400232a26": "Preview",
   "a590a366bc358e4b": "Code",
   "e1f7c5692e051239": "Agents in this chat",
-  "0ce95523900724bc": [
-    "Agent ",
-    [
-      "name"
-    ]
-  ],
-  "b2fa95657153aa6a": [
-    [
-      "count"
-    ],
-    " models"
-  ],
+  "0ce95523900724bc": ["Agent ", ["name"]],
+  "b2fa95657153aa6a": [["count"], " models"],
   "482010a81a6dcf37": "Who is in this chat? Pick one agent, or several to answer together.",
   "036fc87fb2945925": "Who answers this chat?",
   "945366ad600a7069": "Room: choose the models that answer together",
-  "a32668c2622853f6": [
-    "Room · ",
-    [
-      "count"
-    ]
-  ],
+  "a32668c2622853f6": ["Room · ", ["count"]],
   "2cb8dac3fa962595": "Room",
   "cc84de5aae856d4e": "No limit",
-  "fd4eb0464f2b4e97": [
-    [
-      "limit"
-    ],
-    " rounds"
-  ],
+  "fd4eb0464f2b4e97": [["limit"], " rounds"],
   "8b834666b1b0ac7c": "Room",
   "11f988343eace2de": "Seat two or more models. Each message goes to all of them; they answer one after another and each one reads the answers before its own.",
   "2dec0557b4d19f7d": "Debate until I return",
@@ -23255,44 +23230,15 @@
   "f2b8daedce0ab2d0": "searching the web",
   "dda9d04c1b961eaa": "working with other agents",
   "d9aba75944595948": "using a tool",
-  "c0632754a7f9a225": [
-    "Round ",
-    [
-      "round"
-    ]
-  ],
-  "fc13f4422557c840": [
-    "Move ",
-    [
-      "label"
-    ],
-    " earlier"
-  ],
-  "bff3b199fa1fb270": [
-    "Move ",
-    [
-      "label"
-    ],
-    " later"
-  ],
-  "96ab488788438469": [
-    "Remove ",
-    [
-      "label"
-    ],
-    " from the round table"
-  ],
+  "c0632754a7f9a225": ["Round ", ["round"]],
+  "fc13f4422557c840": ["Move ", ["label"], " earlier"],
+  "bff3b199fa1fb270": ["Move ", ["label"], " later"],
+  "96ab488788438469": ["Remove ", ["label"], " from the round table"],
   "d2789cf3f03f87eb": "Speaking order:",
   "c59aefa0d27376cf": "Some round-table models could not join this turn.",
   "53163b7d22c5feb9": "Artifacts library",
   "620e7df95b26073c": "Artifacts",
-  "e36e9c441dde1a17": [
-    "Remove ",
-    [
-      "title"
-    ],
-    " from the library"
-  ],
+  "e36e9c441dde1a17": ["Remove ", ["title"], " from the library"],
   "34747f291bdc0d6f": "Artifacts",
   "e78845c47055d2ec": "Pages, images and components your agents built, from every chat.",
   "c2ccd9cb856c3c8b": "Nothing here yet. Ask an agent to build a page, a chart or a component.",
@@ -23306,9 +23252,7 @@
   "3b095f163220f6e8": "Tools",
   "713e91ec252c0190": [
     "Continue from the answer of ",
-    [
-      "name"
-    ],
+    ["name"],
     " and set the other answers aside. "
   ],
   "ddbe75c136bc15b9": "No answers to compare yet. Send a message to the room first.",

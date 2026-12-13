@@ -246,7 +246,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               <span className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground">
                 <UserIcon className="size-4" />
                 {hasMcpFailures ? (
-                  <span aria-hidden className="absolute end-0 top-0 size-2 rounded-full bg-warning ring-2 ring-sidebar" />
+                  <span
+                    aria-hidden
+                    className="absolute end-0 top-0 size-2 rounded-full bg-warning ring-2 ring-sidebar"
+                  />
                 ) : null}
               </span>
               <span className="min-w-0 flex-1 truncate text-start">
