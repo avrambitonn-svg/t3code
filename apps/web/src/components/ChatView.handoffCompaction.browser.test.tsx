@@ -169,9 +169,10 @@ it.each(["survivor", "reorder"] as const)(
     await userEvent.type(search, "GPT-5.4");
     const gpt = page.getByRole("option", { name: "GPT-5.4", exact: false });
     await userEvent.keyboard("{ArrowRight}");
-    await expect
-      .element(page.getByRole("button", { name: "Participants", exact: true }))
-      .toHaveFocus();
+    // The arrow lands on the first seat, where arrows already move and open seats.
+    await vi.waitFor(() =>
+      expect(document.activeElement?.hasAttribute("data-room-seat")).toBe(true),
+    );
     expect(document.querySelector("[data-room-count]")?.textContent).toBe("1");
     await userEvent.keyboard("{ArrowLeft}");
     await expect.element(search).toHaveFocus();

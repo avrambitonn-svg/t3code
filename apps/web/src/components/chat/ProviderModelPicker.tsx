@@ -217,9 +217,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   const focusEffort = (rows: "levels" | "any") => {
     const column = popupRef.current?.querySelector("[data-model-picker-effort]");
-    const activeView = column?.querySelector<HTMLButtonElement>(
-      "[data-room-panel] button[aria-pressed=true]",
-    );
+    // Land on the first seat, where arrows already move and open seats; else the open tab.
+    const activeView =
+      column?.querySelector<HTMLElement>("[data-room-panel] [data-room-seat]") ??
+      column?.querySelector<HTMLButtonElement>("[data-room-panel] button[aria-pressed=true]");
     if (activeView) {
       if (split) setShowRoom(true);
       window.requestAnimationFrame(() => activeView.focus({ preventScroll: true }));
