@@ -42,7 +42,7 @@ export function RoomPanel({
           <RoomSettings />
         ) : (
           <>
-            <p className="mb-2 px-1 text-xs text-muted-foreground">
+            <p dir="auto" className="mb-2 px-1 text-xs text-muted-foreground">
               {active ? (
                 <T>Changes take effect on your next message</T>
               ) : (

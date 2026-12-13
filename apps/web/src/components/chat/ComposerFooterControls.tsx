@@ -303,7 +303,7 @@ export function ComposerModelPicker({
     instanceId: ProviderInstanceId,
     model: string,
     options?: { focusComposer?: boolean },
-  ) => void;
+  ) => boolean;
 }) {
   const gt = useGT();
   const { instanceEntries, modelOptionsByInstance } = pickerProps;
@@ -317,14 +317,17 @@ export function ComposerModelPicker({
   const applyRoster = (next: ReadonlyArray<ModelSelection>, keepDiscussion = true) => {
     const first = next[0];
     if (!first || pickerProps.disabled) return;
-    setExplicitDiscussion(keepDiscussion);
     if (next.length > 1) {
       onMultipleModelSelectionsChange(next);
       return;
     }
     // The send path treats any non-null singleton as a separate worktree request.
-    onMultipleModelSelectionsChange(null);
-    onProviderModelSelect(first.instanceId, first.model, { focusComposer: false });
+    if (multipleModelSelections !== null) {
+      // A locked provider may reject the pick. Keep the original roster on rejection.
+      if (!onProviderModelSelect(first.instanceId, first.model, { focusComposer: false })) return;
+      onMultipleModelSelectionsChange(null);
+    }
+    setExplicitDiscussion(keepDiscussion);
   };
   const toggleModel = (instanceId: ProviderInstanceId, model: string) => {
     const matchesModel = (selection: ModelSelection) => {

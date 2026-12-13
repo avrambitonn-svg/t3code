@@ -79,6 +79,8 @@ function Picker(props: {
   thread: EnvironmentThreadShell;
   runtime: Parameters<typeof useComposerSelection>[0]["activeRuntime"];
   model?: string;
+  locked?: boolean;
+  onPick?: (accepted: boolean) => void;
   settings?: UnifiedSettings;
   providers?: ReadonlyArray<ServerProvider>;
   draftTarget?: Parameters<typeof useComposerSelection>[0]["composerDraftTarget"];
@@ -92,8 +94,8 @@ function Picker(props: {
     activeProjectSettings: { settings: { newWorktreesStartFromOrigin: false } },
     settings: props.settings ?? DEFAULT_UNIFIED_SETTINGS,
     providerStatuses: props.providers ?? providers,
-    lockedProvider: null,
-    supportsProviderSwitchingViaHandoff: true,
+    lockedProvider: props.locked ? ProviderDriverKind.make("codex") : null,
+    supportsProviderSwitchingViaHandoff: !props.locked,
     multipleModelSelections: null,
     runtimeMode: "full-access",
     isLocalDraftThread: false,
@@ -105,12 +107,13 @@ function Picker(props: {
   return (
     <button
       type="button"
-      onClick={() =>
-        onProviderModelSelectStable(
+      onClick={() => {
+        const accepted = onProviderModelSelectStable(
           props.thread.modelSelection.instanceId,
           props.model ?? stored.model,
-        )
-      }
+        );
+        props.onPick?.(accepted);
+      }}
     >
       Pick the model
     </button>
@@ -206,4 +209,15 @@ it("keeps a started thread's hidden model when its checked row is picked again",
   for (const [call] of setModelSelection.mock.calls) {
     expect(call).not.toMatchObject({ input: { modelSelection: { model: "gpt-6-astra" } } });
   }
+});
+
+it("reports a rejected survivor pick so a provider lock cannot clear the roster", async () => {
+  const { setModelSelection } = setup();
+  const onPick = vi.fn();
+  await using _screen = await render(
+    <Picker thread={cursorThread("thread-room-locked")} runtime={null} locked onPick={onPick} />,
+  );
+  await page.getByRole("button", { name: "Pick the model" }).click();
+  expect(onPick).toHaveBeenCalledWith(false);
+  expect(setModelSelection).not.toHaveBeenCalled();
 });

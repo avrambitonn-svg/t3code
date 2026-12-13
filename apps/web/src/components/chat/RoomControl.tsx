@@ -20,7 +20,7 @@ export function RoomSettings() {
   const compareEnabled = useRoomStore((state) => state.compareEnabled);
   const setCompareEnabled = useRoomStore((state) => state.setCompareEnabled);
   return (
-    <div className="space-y-3 p-2">
+    <div dir="auto" className="space-y-3 p-2">
       <p className="text-xs text-muted-foreground">
         <T>Applies to all rooms</T>
       </p>

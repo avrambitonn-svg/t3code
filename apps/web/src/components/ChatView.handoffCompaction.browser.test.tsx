@@ -162,6 +162,7 @@ it.each(["survivor", "reorder"] as const)(
     await vi.waitFor(() => expect(count()).toBe("2"));
     await gpt.click();
     await vi.waitFor(() => expect(count()).toBe("1"));
+    await expect.element(discussion).toHaveAttribute("aria-pressed", "true");
     await userEvent.keyboard("{Escape}");
     await claude.click();
     await expect.element(discussion).toHaveAttribute("aria-pressed", "true");
@@ -172,15 +173,14 @@ it.each(["survivor", "reorder"] as const)(
 
     expect(document.querySelector("[data-room-control]")).toBeNull();
     expect(document.querySelector("[data-room-panel] [data-round-table-order]")).toBeTruthy();
-    const panel = document.querySelector("[data-room-panel]");
+    const participants = page.getByRole("button", { name: "Participants", exact: true });
+    await expect.element(participants).toHaveAttribute("aria-pressed", "true");
     expect(
       document.querySelector("[data-chat-provider-model-picker-label]")?.textContent,
     ).toContain("Discussion · 2");
-    const settings = panel?.querySelectorAll("button")[1];
-    expect(settings).toBeTruthy();
-    await userEvent.click(settings!);
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     await expect.element(page.getByText("Applies to all rooms")).toBeVisible();
-    await page.getByRole("button", { name: "Participants", exact: true }).click();
+    await participants.click();
     if (scenario === "survivor") {
       await page.getByRole("button", { name: /Remove Claude.*from the round table/ }).click();
       await vi.waitFor(() => expect(count()).toBe("1"));
@@ -189,6 +189,10 @@ it.each(["survivor", "reorder"] as const)(
     }
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(document.querySelector("[data-round-table-order]")).toBeNull());
+    if (scenario === "survivor")
+      await expect
+        .element(page.getByRole("button", { name: "GPT-5.4", exact: true }))
+        .toBeVisible();
     const editor = page.getByTestId("composer-editor");
     await userEvent.click(editor);
     await userEvent.type(editor, "room check");
@@ -202,6 +206,8 @@ it.each(["survivor", "reorder"] as const)(
       () => expect(sent().map((c) => c.modelSelection?.instanceId)).toEqual(expected),
       { timeout: 5000 },
     );
+    expect(sent()).toHaveLength(expected.length);
+    if (scenario === "reorder") expect(sent()[1]?.dispatchMode.type).toBe("queue_after_active");
     expect(sent().map((c) => c.threadId)).toEqual(expected.map(() => thread.id));
   },
 );

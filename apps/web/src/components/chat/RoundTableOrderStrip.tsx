@@ -48,6 +48,8 @@ export function RoundTableOrderStrip({
         );
         return (
           <span
+            data-room-seat
+            tabIndex={-1}
             key={`${selection.instanceId}:${selection.model}`}
             className="flex min-w-0 items-center rounded-md border border-border bg-background ps-1.5 text-foreground"
           >
@@ -104,10 +106,10 @@ export function RoundTableOrderStrip({
               aria-label={gt`Remove ${{ label }} from the round table`}
               disabled={selections.length === 1}
               onClick={(event) => {
-                event.currentTarget
-                  .closest("[data-room-panel]")
-                  ?.querySelector<HTMLButtonElement>("button[aria-pressed=true]")
-                  ?.focus();
+                const seats = event.currentTarget
+                  .closest("[data-round-table-order]")
+                  ?.querySelectorAll<HTMLElement>("[data-room-seat]");
+                (seats?.[index + 1] ?? seats?.[index - 1])?.focus();
                 remove(index);
               }}
             >
