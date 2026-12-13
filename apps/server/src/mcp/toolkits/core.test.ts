@@ -1333,11 +1333,48 @@ it.effect(
         },
       });
 
-      const context = yield* formatWorkingArtifactContext(threadsMock, projection.thread);
-      expect(context).toContain("Pinned working artifact for this thread");
-      expect(context).toContain("Version: v1 of 2");
-      expect(context).toContain("Author: codex/gpt-5");
-      expect(context).toContain("<h1>v1</h1>");
+      let timelineCallsForWorking = 0;
+      const directReader = {
+        getThreadRecords: () =>
+          Effect.succeed({
+            thread: projection.thread,
+            messages: [
+              {
+                id: v1MessageId,
+                threadId,
+                runId: v1RunId,
+                nodeId: null,
+                role: "assistant" as const,
+                text: v1Text,
+                createdBy: "agent" as const,
+                creationSource: "provider" as const,
+                createdAt: shell.createdAt,
+                updatedAt: shell.updatedAt,
+              },
+            ],
+            runs,
+          }),
+        getTimelinePage: () => {
+          timelineCallsForWorking += 1;
+          return Effect.succeed({
+            items,
+            totalItems: items.length,
+            hasMore: false,
+            hasEarlier: false,
+          });
+        },
+      };
+      const fullContext = yield* formatWorkingArtifactContext(directReader, projection.thread);
+      expect(timelineCallsForWorking).toBe(0);
+      expect(fullContext).toContain("Pinned working artifact for this thread");
+      expect(fullContext).toContain("Author: codex/gpt-5");
+      expect(fullContext).toContain("<h1>v1</h1>");
+
+      const repeatContext = yield* formatWorkingArtifactContext(directReader, projection.thread, {
+        includeCode: false,
+      });
+      expect(repeatContext).toContain("Pinned working artifact unchanged");
+      expect(repeatContext).not.toContain("<h1>v1</h1>");
     }).pipe(
       Effect.provide(
         layerThreadToolkit.pipe(

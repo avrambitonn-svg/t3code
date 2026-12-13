@@ -1,6 +1,7 @@
 import type {
   MessageId,
   OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
   OrchestrationV2Run,
   RunId,
   ThreadId,
@@ -40,6 +41,34 @@ export interface ThreadArtifactReader<E = unknown> {
     fields: ReadonlyArray<"runs">,
     filter?: { readonly runIds?: ReadonlyArray<RunId> },
   ) => Effect.Effect<{ readonly runs: ReadonlyArray<OrchestrationV2Run> }, E>;
+}
+
+type WorkingArtifactMessageRecord = Pick<
+  OrchestrationV2ConversationMessage,
+  "id" | "role" | "text" | "runId"
+>;
+
+interface WorkingArtifactThreadRecords {
+  readonly thread: Pick<OrchestrationV2AppThread, "id" | "forkedFrom">;
+  readonly messages?: ReadonlyArray<WorkingArtifactMessageRecord>;
+  readonly runs?: ReadonlyArray<OrchestrationV2Run>;
+}
+
+export interface WorkingArtifactDirectReader<E = unknown> {
+  readonly getThreadRecords: (
+    threadId: ThreadId,
+    fields: ReadonlyArray<"messages" | "runs">,
+    filter?: {
+      readonly messageIds?: ReadonlyArray<MessageId>;
+      readonly runIds?: ReadonlyArray<RunId>;
+    },
+  ) => Effect.Effect<WorkingArtifactThreadRecords, E>;
+}
+
+export interface DirectWorkingArtifact {
+  readonly ref: WorkingArtifact;
+  readonly key: string;
+  readonly draft: ArtifactDraft;
 }
 
 export interface ResolvedWorkingArtifactState {
@@ -243,21 +272,83 @@ export function findThreadArtifact(
   return null;
 }
 
+export function workingArtifactDeliveryKey(ref: WorkingArtifact): string {
+  return `${ref.messageId}:${ref.fence === null ? "answer" : String(ref.fence)}:${ref.digest}`;
+}
+
+const MAX_FORK_ANCESTOR_HOPS = 16;
+
+/** Resolves the pinned working artifact by reading only its referenced message (no history scan). */
+export const loadWorkingArtifactDirect = Effect.fn("threadArtifacts.loadWorkingArtifactDirect")(
+  function* <E>(
+    reader: WorkingArtifactDirectReader<E>,
+    thread: Pick<OrchestrationV2AppThread, "id" | "workingArtifact" | "forkedFrom">,
+  ) {
+    const ref = thread.workingArtifact ?? null;
+    if (!ref) return null;
+    const seen = new Set<ThreadId>();
+    let currentThreadId: ThreadId | null = thread.id;
+    for (let hop = 0; hop < MAX_FORK_ANCESTOR_HOPS && currentThreadId !== null; hop++) {
+      if (seen.has(currentThreadId)) break;
+      seen.add(currentThreadId);
+      const records: WorkingArtifactThreadRecords = yield* reader.getThreadRecords(
+        currentThreadId,
+        ["messages"],
+        { messageIds: [ref.messageId] },
+      );
+      const message = records.messages?.find(
+        (candidate) => candidate.id === ref.messageId && candidate.role === "assistant",
+      );
+      if (message) {
+        let author: string | undefined;
+        if (message.runId !== null) {
+          const runRecords = yield* reader.getThreadRecords(currentThreadId, ["runs"], {
+            runIds: [message.runId],
+          });
+          author = formatRunAuthor(
+            runRecords.runs?.find((candidate) => candidate.id === message.runId),
+          );
+        }
+        const draft = resolveWorkingArtifact(
+          [{ id: message.id, text: message.text, ...(author === undefined ? {} : { author }) }],
+          ref,
+        );
+        if (!draft) return null;
+        return {
+          ref,
+          key: artifactKey(draft),
+          draft,
+        } satisfies DirectWorkingArtifact;
+      }
+      currentThreadId =
+        records.thread.forkedFrom?.type === "run" ? records.thread.forkedFrom.threadId : null;
+    }
+    return null;
+  },
+);
+
 export function renderWorkingArtifactContext(
   threadId: ThreadId,
-  working: ResolvedWorkingArtifactState,
-  inlineMaxChars = WORKING_ARTIFACT_INLINE_MAX_CHARS,
+  working: DirectWorkingArtifact,
+  options?: {
+    readonly includeCode?: boolean;
+    readonly inlineMaxChars?: number;
+  },
 ): string {
-  const { artifact, draft, ref, version, versionCount } = working;
+  const { key, draft, ref } = working;
+  const includeCode = options?.includeCode ?? true;
+  const inlineMaxChars = options?.inlineMaxChars ?? WORKING_ARTIFACT_INLINE_MAX_CHARS;
+  if (!includeCode) {
+    return `Pinned working artifact unchanged: "${draft.title}" (${key}, digest=${ref.digest.slice(0, 12)}). Use t3_artifact_read({ threadId: "${threadId}", working: true }) if you need its source again.`;
+  }
   const lines = [
     "Pinned working artifact for this thread (the user marked this version as the active base):",
-    `- Key: ${artifact.key}`,
+    `- Key: ${key}`,
     `- Title: ${draft.title}`,
-    `- Kind: ${artifact.kind} (${draft.language})`,
-    `- Version: v${version} of ${versionCount}`,
+    `- Kind: ${draft.kind} (${draft.language})`,
     ...(draft.author ? [`- Author: ${draft.author}`] : []),
     `- Source: messageId=${ref.messageId}, fence=${ref.fence === null ? "answer" : String(ref.fence)}, digest=${ref.digest.slice(0, 12)}`,
-    `- Use t3_artifact_read({ threadId: "${threadId}", key: "${artifact.key}", version: <n> }) to read any version or t3_artifact_read({ threadId: "${threadId}", list: true }) to list artifacts.`,
+    `- Use t3_artifact_read({ threadId: "${threadId}", working: true }) to re-read it, t3_artifact_read({ threadId: "${threadId}", key: "${key}", version: <n> }) for another version, or t3_artifact_read({ threadId: "${threadId}", list: true }) to list artifacts.`,
   ];
   if (draft.code.length <= inlineMaxChars) {
     lines.push("", safeFence(draft.code, draft.language));
@@ -272,11 +363,12 @@ export function renderWorkingArtifactContext(
 export const formatWorkingArtifactContext = Effect.fn(
   "threadArtifacts.formatWorkingArtifactContext",
 )(function* <E>(
-  reader: ThreadArtifactReader<E>,
-  thread: Pick<OrchestrationV2AppThread, "id" | "workingArtifact">,
+  reader: WorkingArtifactDirectReader<E>,
+  thread: Pick<OrchestrationV2AppThread, "id" | "workingArtifact" | "forkedFrom">,
+  options?: { readonly includeCode?: boolean },
 ) {
   if (!thread.workingArtifact) return "";
-  const state = yield* loadThreadArtifacts(reader, thread);
-  if (!state.working) return "";
-  return renderWorkingArtifactContext(thread.id, state.working);
+  const direct = yield* loadWorkingArtifactDirect(reader, thread);
+  if (!direct) return "";
+  return renderWorkingArtifactContext(thread.id, direct, options);
 });

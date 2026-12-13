@@ -86,7 +86,7 @@ import { isProviderCommand, outputInstructions } from "./runOutput.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { restartSteerPrompt } from "./restartSteerPrompt.ts";
-import { formatWorkingArtifactContext } from "./threadArtifacts.ts";
+import { formatWorkingArtifactContext, workingArtifactDeliveryKey } from "./threadArtifacts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -481,6 +481,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const deliveredWorkingArtifacts = new Map<string, string>();
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -3026,11 +3027,26 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
+          const workingRef = projection.thread.workingArtifact ?? null;
+          const workingDeliveryKey =
+            workingRef === null ? null : workingArtifactDeliveryKey(workingRef);
+          const sessionWorkingKey = `${projection.thread.id}:${targetThread.nativeThreadRef?.nativeId ?? targetThread.id}`;
+          const includeWorkingCode =
+            workingDeliveryKey !== null &&
+            deliveredWorkingArtifacts.get(sessionWorkingKey) !== workingDeliveryKey;
           const workingArtifactContext =
-            compact || slashCommand || turnInput.resume || projection.thread.workingArtifact == null
+            compact || slashCommand || turnInput.resume || workingRef === null
               ? ""
-              : yield* formatWorkingArtifactContext(projectionStore, projection.thread).pipe(
-                  Effect.catchCause(() => Effect.succeed("")),
+              : yield* formatWorkingArtifactContext(projectionStore, projection.thread, {
+                  includeCode: includeWorkingCode,
+                }).pipe(
+                  Effect.catchCause((cause) =>
+                    Effect.logWarning("Failed to load pinned working artifact context", {
+                      threadId: projection.thread.id,
+                      runId: run.id,
+                      cause,
+                    }).pipe(Effect.as("")),
+                  ),
                 );
           const context = [delivery.context, sideChatContext, workingArtifactContext, restartNote]
             .filter((part) => part !== "")
@@ -3094,6 +3110,15 @@ export const layer: Layer.Layer<
               if (promptDroppedOnTerminal) return;
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = targetThread.nativeThreadRef?.nativeId;
+              if (workingDeliveryKey !== null && workingArtifactContext !== "") {
+                const acceptedSessionKey = `${projection.thread.id}:${nativeThreadId ?? targetThread.id}`;
+                deliveredWorkingArtifacts.delete(acceptedSessionKey);
+                deliveredWorkingArtifacts.set(acceptedSessionKey, workingDeliveryKey);
+                if (deliveredWorkingArtifacts.size > 2_000) {
+                  const oldest = deliveredWorkingArtifacts.keys().next().value;
+                  if (oldest !== undefined) deliveredWorkingArtifacts.delete(oldest);
+                }
+              }
               yield* Effect.forEach(
                 [
                   delivery.delivered,
