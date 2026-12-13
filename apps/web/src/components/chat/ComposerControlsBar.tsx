@@ -188,6 +188,7 @@ export function ComposerControlsBar(props: {
   // Its own element, so typing (which rebuilds the controls around it) leaves it cached.
   const composerModelPicker = (
     <ComposerModelPicker
+      threadRef={routeThreadRef}
       key={JSON.stringify([environmentId, draftId, routeThreadRef.threadId])}
       environmentId={environmentId}
       workspaceCwd={props.workspaceCwd}

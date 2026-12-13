@@ -19,6 +19,7 @@ import {
 } from "react";
 import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
@@ -112,6 +113,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   popupAlign?: "start" | "end";
   triggerClassName?: string;
   roomControls?: ReactNode;
+  multipleTriggerLabel?: string;
   triggerLabel?: string;
   triggerAriaLabel?: string;
   onOpenChange?: (open: boolean) => void;
@@ -159,6 +161,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   // Touch opens on the popup itself so the on-screen keyboard stays down until the search is tapped.
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const size = props.size ?? "sm";
+  const [shortBody, setShortBody] = useState(false);
+  const [showRoom, setShowRoom] = useState(false);
+  const split = shortBody && props.additiveSelection;
   const docked = props.effortColumn !== undefined;
 
   const activeEntry =
@@ -202,6 +207,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   const focusEffort = (rows: "levels" | "any") => {
     const column = popupRef.current?.querySelector("[data-model-picker-effort]");
+    const activeView = column?.querySelector<HTMLButtonElement>(
+      "[data-room-panel] button[aria-pressed=true]",
+    );
+    if (activeView) {
+      if (split) setShowRoom(true);
+      window.requestAnimationFrame(() => activeView.focus({ preventScroll: true }));
+      return true;
+    }
     const level =
       column?.querySelector<HTMLElement>(
         '[data-effort-level][aria-checked="true"]:not(:disabled)',
@@ -294,7 +307,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     .filter(Boolean)
     .join(" · ");
 
-  const triggerText = props.triggerLabel ?? multipleLabel ?? triggerTitle;
+  const triggerText =
+    props.triggerLabel ?? props.multipleTriggerLabel ?? multipleLabel ?? triggerTitle;
   const triggerTextProps = {
     className: cn(
       "min-w-0 flex-1 overflow-hidden truncate",
@@ -366,6 +380,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         setIsMenuOpen(open);
       }}
       onOpenChangeComplete={(open) => {
+        if (!open) setShowRoom(false);
         const target = takeOpenTarget(triggerRef.current);
         if (open && docked && target) openTarget(target);
       }}
@@ -497,20 +512,66 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         {props.effortColumn ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
             <div className="flex max-h-(--available-height) flex-col">
-              {props.roomControls}
+              <div className="flex shrink-0 items-center justify-between border-b border-border empty:hidden">
+                {props.roomControls}
+                {split && (
+                  <button
+                    type="button"
+                    className="me-2 rounded-md bg-muted px-2 py-1 text-xs"
+                    onClick={() => {
+                      setShowRoom(!showRoom);
+                      if (showRoom)
+                        window.requestAnimationFrame(() => searchInputRef.current?.focus());
+                      else focusEffort("any");
+                    }}
+                  >
+                    {showRoom ? <T>Models</T> : <T>Room</T>}
+                  </button>
+                )}
+              </div>
               {/* One fixed height, so a model with more options never resizes the popup. Short
                   windows shrink it and keep the footer. */}
-              <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
+              <div
+                ref={(body) => {
+                  if (!body || !props.additiveSelection) return;
+                  return observeResize(body, ([entry]) => {
+                    if (entry)
+                      setShortBody(
+                        entry.contentRect.height < 280 &&
+                          body.ownerDocument.documentElement.clientWidth < 640,
+                      );
+                  });
+                }}
+                className={cn(
+                  "flex h-86.5 min-h-0 max-sm:flex-col",
+                  props.additiveSelection
+                    ? "max-sm:h-120 max-sm:w-[min(90vw,24rem)]"
+                    : "max-sm:h-auto",
+                  split && showRoom && "[&_[data-model-picker-content]]:hidden",
+                )}
+              >
                 {picker}
                 <div
                   data-model-picker-effort
-                  className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                  className={cn(
+                    "flex min-h-0 w-48 flex-col sm:shrink-0 border-s border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-s-0",
+                    props.additiveSelection && "sm:w-60",
+                    split && !showRoom && "hidden",
+                  )}
                   onKeyDown={(event) => {
+                    if (
+                      props.additiveSelection &&
+                      (event.target as HTMLElement).closest("input, [role=switch]")
+                    )
+                      return;
                     if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
                       return;
                     event.preventDefault();
                     event.stopPropagation();
-                    searchInputRef.current?.focus();
+                    if (split) {
+                      setShowRoom(false);
+                      window.requestAnimationFrame(() => searchInputRef.current?.focus());
+                    } else searchInputRef.current?.focus();
                   }}
                 >
                   {props.effortColumn}

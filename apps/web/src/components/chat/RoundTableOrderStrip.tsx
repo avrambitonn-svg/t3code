@@ -1,11 +1,13 @@
 import type { ModelSelection } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
-import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
+import { useGT } from "gt-react";
+import { ChevronUpIcon, ChevronDownIcon, XIcon } from "lucide-react";
 
 import type { ProviderInstanceEntry } from "../../providerInstances";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Button } from "../ui/button";
 import { roundTableSpeakerLabel } from "./chatViewSend";
-import { speakerColor } from "./roomProtocol";
+import { useRoomStore } from "../../roomStore";
+import { roomRoleForSeat, speakerColor } from "./roomProtocol";
 
 /**
  * The speaking order of a round table: the first model answers the message, then each next one
@@ -18,9 +20,10 @@ export function RoundTableOrderStrip({
 }: {
   readonly selections: ReadonlyArray<ModelSelection>;
   readonly providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
-  readonly onChange: (next: ReadonlyArray<ModelSelection> | null) => void;
+  readonly onChange: (next: ReadonlyArray<ModelSelection>) => void;
 }) {
   const gt = useGT();
+  const roles = useRoomStore((state) => state.rolesEnabled);
   const move = (from: number, to: number) => {
     if (to < 0 || to >= selections.length) return;
     const next = [...selections];
@@ -30,18 +33,15 @@ export function RoundTableOrderStrip({
     onChange(next);
   };
   const remove = (index: number) => {
+    if (selections.length < 2) return;
     const next = selections.filter((_, candidate) => candidate !== index);
-    onChange(next.length > 1 ? next : null);
+    onChange(next);
   };
   return (
-    <div
-      data-round-table-order
-      className="flex flex-wrap items-center gap-1.5 px-3 pt-2 text-xs text-muted-foreground"
-    >
-      <span className="font-medium">
-        <T>Speaking order:</T>
-      </span>
+    <div data-round-table-order className="flex min-w-0 flex-col gap-1 text-xs">
       {selections.map((selection, index) => {
+        const role =
+          roles && selections.length > 1 ? roomRoleForSeat(index, selections.length) : null;
         const label = roundTableSpeakerLabel(selection, providerInstanceEntries);
         const entry = providerInstanceEntries.find(
           (candidate) => candidate.instanceId === selection.instanceId,
@@ -49,7 +49,7 @@ export function RoundTableOrderStrip({
         return (
           <span
             key={`${selection.instanceId}:${selection.model}`}
-            className="inline-flex items-center gap-0.5 rounded-full border border-border bg-background ps-2 pe-0.5 text-foreground"
+            className="flex min-w-0 items-center rounded-md border border-border bg-background ps-1.5 text-foreground"
           >
             <span
               aria-hidden="true"
@@ -62,7 +62,21 @@ export function RoundTableOrderStrip({
               }}
             />
             <span className="ps-1 tabular-nums text-muted-foreground">{index + 1}.</span>
-            <span className="max-w-48 truncate ps-1">{label}</span>
+            <Tooltip>
+              <TooltipTrigger render={<span className="min-w-0 flex-1 ps-1" />}>
+                <span className="block truncate">{label}</span>
+                {role && (
+                  <span className="block truncate text-2xs text-muted-foreground">
+                    {role === "proposer"
+                      ? gt({ context: "role of an AI agent in a debate" })`Proposer`
+                      : role === "critic"
+                        ? gt({ context: "role of an AI agent in a debate" })`Critic`
+                        : gt({ context: "role of an AI agent in a debate" })`Judge`}
+                  </span>
+                )}
+              </TooltipTrigger>
+              <TooltipPopup>{label}</TooltipPopup>
+            </Tooltip>
             <Button
               type="button"
               variant="ghost"
@@ -71,7 +85,7 @@ export function RoundTableOrderStrip({
               aria-label={gt`Move ${{ label }} earlier`}
               onClick={() => move(index, index - 1)}
             >
-              <ChevronLeftIcon className="rtl:rotate-180" />
+              <ChevronUpIcon />
             </Button>
             <Button
               type="button"
@@ -81,14 +95,21 @@ export function RoundTableOrderStrip({
               aria-label={gt`Move ${{ label }} later`}
               onClick={() => move(index, index + 1)}
             >
-              <ChevronRightIcon className="rtl:rotate-180" />
+              <ChevronDownIcon />
             </Button>
             <Button
               type="button"
               variant="ghost"
               size="icon-xs"
               aria-label={gt`Remove ${{ label }} from the round table`}
-              onClick={() => remove(index)}
+              disabled={selections.length === 1}
+              onClick={(event) => {
+                event.currentTarget
+                  .closest("[data-room-panel]")
+                  ?.querySelector<HTMLButtonElement>("button[aria-pressed=true]")
+                  ?.focus();
+                remove(index);
+              }}
             >
               <XIcon />
             </Button>

@@ -294,8 +294,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
 import { Button } from "../ui/button";
-import { RoundTableOrderStrip } from "./RoundTableOrderStrip";
-import { RoomControl, RoomDebateBanner } from "./RoomControl";
+import { RoomDebateBanner } from "./RoomControl";
 import { RoomCompareButton } from "./RoomCompare";
 import { closeOpenPopups } from "../ui/open-popups";
 import { Spinner } from "../ui/spinner";
@@ -4773,14 +4772,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 onContinueFrom={continueFromAnswer}
               />
 
-              {multipleModelSelections !== null && multipleModelSelections.length > 1 ? (
-                <RoundTableOrderStrip
-                  selections={multipleModelSelections}
-                  providerInstanceEntries={providerInstanceEntries}
-                  onChange={handleMultipleModelSelectionsChangeStable}
-                />
-              ) : null}
-
               {composerAttachmentMediaRow}
 
               {composerAttachmentFileList}
@@ -4955,15 +4946,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 )}
               >
                 {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
-                {routeKind === "server" || supportsMultipleModels ? (
-                  <RoomControl
-                    selections={multipleModelSelections}
-                    selectedModelSelection={selectedModelSelection}
-                    providerInstanceEntries={providerInstanceEntries}
-                    onChange={handleMultipleModelSelectionsChangeStable}
-                    onProviderModelSelect={onProviderModelSelect}
-                  />
-                ) : null}
                 <div
                   data-chat-composer-actions="right"
                   data-chat-composer-transition-actions="true"

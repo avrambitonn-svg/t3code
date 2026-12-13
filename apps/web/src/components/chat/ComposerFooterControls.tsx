@@ -1,4 +1,10 @@
-import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
+import { RoomPanel } from "./RoomPanel";
+import type {
+  ScopedThreadRef,
+  ModelSelection,
+  ProviderInstanceId,
+  RuntimeMode,
+} from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
@@ -272,6 +278,10 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
  * every ChatComposer render.
  */
 export function ComposerModelPicker({
+  threadRef,
+  effortColumn,
+  triggerSuffix,
+  triggerDetail,
   multipleModelsEnabled,
   multipleModelSelections,
   onMultipleModelSelectionsChange,
@@ -282,6 +292,7 @@ export function ComposerModelPicker({
   ComponentProps<typeof ProviderModelPicker>,
   "selectedModels" | "onToggleModel" | "onInstanceModelChange"
 > & {
+  readonly threadRef: ScopedThreadRef;
   readonly multipleModelsEnabled: boolean;
   readonly multipleModelSelections: ReadonlyArray<ModelSelection> | null;
   readonly onMultipleModelSelectionsChange: (
@@ -294,6 +305,7 @@ export function ComposerModelPicker({
     options?: { focusComposer?: boolean },
   ) => void;
 }) {
+  const gt = useGT();
   const { instanceEntries, modelOptionsByInstance } = pickerProps;
 
   const [explicitDiscussion, setExplicitDiscussion] = useState(false);
@@ -333,6 +345,23 @@ export function ComposerModelPicker({
   return (
     <ProviderModelPicker
       {...pickerProps}
+      effortColumn={
+        discussion ? (
+          <RoomPanel
+            threadRef={threadRef}
+            selections={roster}
+            providerInstanceEntries={instanceEntries}
+            onChange={applyRoster}
+          />
+        ) : (
+          effortColumn
+        )
+      }
+      {...(discussion
+        ? roster.length > 1
+          ? { multipleTriggerLabel: gt`Discussion · ${{ count: roster.length }}` }
+          : {}
+        : { triggerSuffix, triggerDetail: triggerDetail ?? null })}
       {...(multipleModelsEnabled
         ? {
             additiveSelection: discussion,
@@ -342,7 +371,7 @@ export function ComposerModelPicker({
               <fieldset
                 disabled={pickerProps.disabled}
                 data-room-controls
-                className="flex shrink-0 items-center gap-1 border-b border-border p-1.5 text-xs"
+                className="flex shrink-0 items-center gap-1 p-1.5 text-xs"
               >
                 <button
                   type="button"
