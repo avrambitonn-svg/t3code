@@ -2,10 +2,11 @@ import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   type AssistantCitation,
   type ScopedThreadRef,
+  type ThreadId,
   type WorkingArtifact,
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { MessageSquareQuoteIcon } from "lucide-react";
+import { ChevronDownIcon, MessageSquareQuoteIcon, MessagesSquareIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useComposerHandleContext } from "../../composerHandleContext";
@@ -19,7 +20,9 @@ import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "../../rightPanelLayout";
 import { useRightPanelStore } from "../../rightPanelStore";
 import ChatMarkdown from "../ChatMarkdown";
 import { observeAssistantCitationCommentSource } from "../chat/AssistantCitationSource";
+import { quoteCitationToOpenSideChat, useOpenSideChats } from "../chat/openSideChats";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 
 /** Keep the existing highlighter without letting a backtick run end the source block. */
@@ -51,14 +54,17 @@ export function ArtifactText({
   const isSheet = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
   const viewportRef = useRef<HTMLDivElement>(null);
   const sourceRef = useRef<HTMLDivElement>(null);
+  const openSideChats = useOpenSideChats(threadRef);
   const [selection, setSelection] = useState<AssistantTextSelector | null>(null);
   const [missing, setMissing] = useState(false);
   const canReview = Boolean(version && composer);
+  const canQuoteToSideChat = Boolean(version && openSideChats.length > 0);
+  const canSelect = canReview || canQuoteToSideChat;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- track native selection handles, including touch selection changes after pointer-up
   useEffect(() => {
     const viewport = viewportRef.current;
-    if (!canReview || !viewport) return;
+    if (!canSelect || !viewport) return;
     const doc = viewport.ownerDocument;
     const read = () => {
       const native = doc.getSelection();
@@ -75,7 +81,7 @@ export function ArtifactText({
     };
     doc.addEventListener("selectionchange", read);
     return () => doc.removeEventListener("selectionchange", read);
-  }, [canReview]);
+  }, [canSelect]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a quote link scrolls only the artifact viewport and highlights its original rendered range
   useEffect(() => {
@@ -117,6 +123,20 @@ export function ArtifactText({
     if (isSheet) useRightPanelStore.getState().close(threadRef);
   }
 
+  function quoteToSideChat(targetThreadId: ThreadId) {
+    if (!selection || !version) return;
+    const { messageId, fence, digest } = version;
+    quoteCitationToOpenSideChat(threadRef, targetThreadId, {
+      version: 1,
+      ...threadRef,
+      messageId,
+      ...selection,
+      artifact: { fence, digest, view },
+    });
+    viewportRef.current?.ownerDocument.getSelection()?.removeAllRanges();
+    setSelection(null);
+  }
+
   const tooLong = selection && selection.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -149,8 +169,8 @@ export function ArtifactText({
           <T>Could not locate the quoted passage in this version.</T>
         </p>
       ) : null}
-      {canReview ? (
-        <div className="flex min-h-11 shrink-0 items-center gap-2 border-t border-border px-3 py-2">
+      {canSelect ? (
+        <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-t border-border px-3 py-2">
           <span role="status" className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
             {tooLong ? (
               <T>Select a shorter passage.</T>
@@ -161,16 +181,67 @@ export function ArtifactText({
             )}
           </span>
           {selection && !tooLong ? (
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={review}
-            >
-              <MessageSquareQuoteIcon className="size-3.5" />
-              <T>Choose reviewer</T>
-            </Button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {canQuoteToSideChat ? (
+                openSideChats.length === 1 ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    data-artifact-quote-to-side-chat
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => quoteToSideChat(openSideChats[0]!.threadId)}
+                  >
+                    <MessagesSquareIcon className="size-3.5" />
+                    <T>Quote to side chat</T>
+                  </Button>
+                ) : (
+                  <Menu>
+                    <MenuTrigger
+                      render={
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          data-artifact-quote-to-side-chat
+                          onMouseDown={(event) => event.preventDefault()}
+                        />
+                      }
+                    >
+                      <MessagesSquareIcon className="size-3.5" />
+                      <T>Quote to side chat</T>
+                      <ChevronDownIcon className="size-3" />
+                    </MenuTrigger>
+                    <MenuPopup align="end">
+                      {openSideChats.map((target) => (
+                        <MenuItem
+                          key={target.threadId}
+                          data-quote-side-chat-option={target.threadId}
+                          onClick={() => quoteToSideChat(target.threadId)}
+                        >
+                          <MessagesSquareIcon className="size-3.5 shrink-0" />
+                          <span dir="auto" className="max-w-56 truncate">
+                            {target.title || gt`Side chat`}
+                          </span>
+                        </MenuItem>
+                      ))}
+                    </MenuPopup>
+                  </Menu>
+                )
+              ) : null}
+              {canReview ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={review}
+                >
+                  <MessageSquareQuoteIcon className="size-3.5" />
+                  <T>Choose reviewer</T>
+                </Button>
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : null}

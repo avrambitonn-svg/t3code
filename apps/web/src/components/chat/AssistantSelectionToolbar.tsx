@@ -4,9 +4,16 @@ import {
   MessageId,
   type AssistantCitation,
   type ScopedThreadRef,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  MessageSquareQuoteIcon,
+  MessagesSquareIcon,
+  QuoteIcon,
+  Volume2Icon,
+} from "lucide-react";
 import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
@@ -26,6 +33,7 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { Button } from "../ui/button";
 import { usePortalContainer } from "../ui/portal-container";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
+import type { OpenSideChatTarget } from "./openSideChats";
 
 export function AssistantSelectionToolbar({
   viewport,
@@ -33,6 +41,8 @@ export function AssistantSelectionToolbar({
   onCite,
   getShortcutContext,
   onAskInSideChat,
+  openSideChats,
+  onQuoteToSideChat,
   readFromHere,
 }: {
   viewport: HTMLElement | null;
@@ -41,6 +51,9 @@ export function AssistantSelectionToolbar({
   getShortcutContext?: ((target?: EventTarget | null) => ShortcutMatchContext) | undefined;
   /** Starts a side chat whose unsent draft cites the selection; false keeps the selection. */
   onAskInSideChat?: (citation: AssistantCitation) => boolean;
+  /** Open side chats of this thread that can receive a quoted passage without restarting. */
+  openSideChats?: ReadonlyArray<OpenSideChatTarget>;
+  onQuoteToSideChat?: (citation: AssistantCitation, targetThreadId: ThreadId) => boolean;
   /** Reads a reply aloud from the start of the selection. */
   readFromHere?: {
     readonly canRead: (messageId: MessageId) => boolean;
@@ -55,6 +68,7 @@ export function AssistantSelectionToolbar({
     >;
     sourceAnchor: AssistantCitationSourceAnchor;
   } | null>(null);
+  const [sideChatChooserOpen, setSideChatChooserOpen] = useState(false);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const citeButtonRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
@@ -123,7 +137,10 @@ export function AssistantSelectionToolbar({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to document selectionchange and keydown to track text selections in the viewport
   useEffect(() => {
     if (!viewport) return;
-    const clear = () => setSelection(null);
+    const clear = () => {
+      setSideChatChooserOpen(false);
+      setSelection(null);
+    };
     const update = () => {
       const nativeSelection = view.getSelection();
       const captured = captureAssistantTextSelection(viewport, nativeSelection);
@@ -184,6 +201,7 @@ export function AssistantSelectionToolbar({
         clear();
         return;
       }
+      setSideChatChooserOpen(false);
       setSelection({
         sourceAnchor: { source: captured.source, range: captured.range, viewport },
         citation: {
@@ -224,6 +242,7 @@ export function AssistantSelectionToolbar({
   const tooLong = selection.citation.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
   const dismiss = () => {
     actionsRef.current?.cancel();
+    setSideChatChooserOpen(false);
     setSelection(null);
   };
   const cite = () => {
@@ -237,6 +256,13 @@ export function AssistantSelectionToolbar({
     view.getSelection()?.removeAllRanges();
     dismiss();
   };
+  const availableSideChats = openSideChats ?? [];
+  const canQuoteToSideChat = Boolean(onQuoteToSideChat && availableSideChats.length > 0);
+  const quoteToSideChat = (targetThreadId: ThreadId) => {
+    if (tooLong || !onQuoteToSideChat?.(selection.citation, targetThreadId)) return;
+    view.getSelection()?.removeAllRanges();
+    dismiss();
+  };
   const { messageId } = selection.citation;
   const readable = readFromHere?.canRead(messageId) === true;
   const read = () => {
@@ -245,50 +271,113 @@ export function AssistantSelectionToolbar({
     view.getSelection()?.removeAllRanges();
     dismiss();
   };
-  if (!onCite && !onAskInSideChat && !readable) return null;
+  if (!onCite && !onAskInSideChat && !canQuoteToSideChat && !readable) return null;
   return createPortal(
     <div
       ref={toolbarRef}
       role="toolbar"
       aria-label={gt`Selection actions`}
-      className="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+      className="fixed z-50 flex flex-col gap-1 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
       onPointerDown={(event) => event.preventDefault()}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === "Escape" && !event.nativeEvent.isComposing) {
           event.preventDefault();
-          dismiss();
+          if (sideChatChooserOpen) {
+            setSideChatChooserOpen(false);
+          } else {
+            dismiss();
+          }
         }
       }}
     >
-      {onCite ? (
-        <Button
-          ref={citeButtonRef}
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={tooLong}
-          data-assistant-cite-action={hiddenThread ? undefined : tooLong ? "disabled" : "enabled"}
-          aria-label={tooLong ? gt`Selection is too long to cite` : gt`Cite selection in composer`}
-          onClick={cite}
+      <div className="flex flex-wrap gap-0.5">
+        {onCite ? (
+          <Button
+            ref={citeButtonRef}
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={tooLong}
+            data-assistant-cite-action={hiddenThread ? undefined : tooLong ? "disabled" : "enabled"}
+            aria-label={
+              tooLong ? gt`Selection is too long to cite` : gt`Cite selection in composer`
+            }
+            onClick={cite}
+          >
+            <QuoteIcon aria-hidden="true" />
+            {tooLong
+              ? gt`Shorten selection`
+              : gt({ context: "verb, button that quotes the selected text" })`Cite`}
+          </Button>
+        ) : null}
+        {canQuoteToSideChat ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={tooLong}
+            data-quote-to-side-chat-action
+            aria-expanded={availableSideChats.length > 1 ? sideChatChooserOpen : undefined}
+            aria-haspopup={availableSideChats.length > 1 ? "menu" : undefined}
+            onClick={() => {
+              if (availableSideChats.length === 1) {
+                quoteToSideChat(availableSideChats[0]!.threadId);
+              } else {
+                setSideChatChooserOpen((open) => !open);
+              }
+            }}
+          >
+            <MessageSquareQuoteIcon aria-hidden="true" />
+            {gt`Quote to side chat`}
+            {availableSideChats.length > 1 ? (
+              <ChevronDownIcon aria-hidden="true" className="size-3.5" />
+            ) : null}
+          </Button>
+        ) : null}
+        {onAskInSideChat ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={tooLong}
+            onClick={askInSideChat}
+          >
+            <MessagesSquareIcon aria-hidden="true" />
+            {gt`Ask in side chat`}
+          </Button>
+        ) : null}
+        {readable ? (
+          <Button type="button" size="sm" variant="ghost" onClick={read}>
+            <Volume2Icon aria-hidden="true" />
+            {gt`Read from here`}
+          </Button>
+        ) : null}
+      </div>
+      {canQuoteToSideChat && sideChatChooserOpen && availableSideChats.length > 1 ? (
+        <div
+          role="menu"
+          aria-label={gt`Choose side chat`}
+          className="flex flex-col gap-0.5 border-t border-border pt-1"
         >
-          <QuoteIcon aria-hidden="true" />
-          {tooLong
-            ? gt`Shorten selection`
-            : gt({ context: "verb, button that quotes the selected text" })`Cite`}
-        </Button>
-      ) : null}
-      {onAskInSideChat ? (
-        <Button type="button" size="sm" variant="ghost" disabled={tooLong} onClick={askInSideChat}>
-          <MessagesSquareIcon aria-hidden="true" />
-          {gt`Ask in side chat`}
-        </Button>
-      ) : null}
-      {readable ? (
-        <Button type="button" size="sm" variant="ghost" onClick={read}>
-          <Volume2Icon aria-hidden="true" />
-          {gt`Read from here`}
-        </Button>
+          {availableSideChats.map((target) => (
+            <Button
+              key={target.threadId}
+              type="button"
+              role="menuitem"
+              size="sm"
+              variant="ghost"
+              data-quote-side-chat-option={target.threadId}
+              className="justify-start text-start"
+              onClick={() => quoteToSideChat(target.threadId)}
+            >
+              <MessagesSquareIcon aria-hidden="true" className="size-3.5 shrink-0" />
+              <span dir="auto" className="max-w-56 truncate">
+                {target.title || gt`Side chat`}
+              </span>
+            </Button>
+          ))}
+        </div>
       ) : null}
     </div>,
     portalContainer ?? document.body,
