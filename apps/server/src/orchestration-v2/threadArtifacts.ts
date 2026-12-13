@@ -15,6 +15,7 @@ import {
   normalizeArtifactId,
   normalizeArtifactTitleKey,
   resolveWorkingArtifact,
+  UNTITLED_ARTIFACT_KEY_SEGMENT,
   withDraft,
   workingArtifactRef,
   type Artifact,
@@ -289,7 +290,13 @@ export function findThreadArtifact(
     // Direct working-artifact lookup computes `<kind>:<slug>` from the pinned version's own title,
     // which may differ slightly from the earlier version's canonical bucket key.
     const typedTitleKey = /^(html|svg|react|markdown):(.+)$/i.exec(key);
-    if (typedTitleKey && !typedTitleKey[2]!.toLowerCase().startsWith("id:")) {
+    const typedTitleRemainder = typedTitleKey?.[2]?.toLowerCase();
+    if (
+      typedTitleKey &&
+      typedTitleRemainder !== undefined &&
+      !typedTitleRemainder.startsWith("id:") &&
+      typedTitleRemainder !== UNTITLED_ARTIFACT_KEY_SEGMENT
+    ) {
       const wantedKind = typedTitleKey[1]!.toLowerCase();
       const wantedSlug = normalizeArtifactTitleKey(typedTitleKey[2]!);
       const bySimilarKey = pickUnique(

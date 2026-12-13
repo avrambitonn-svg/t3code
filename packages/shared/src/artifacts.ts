@@ -341,6 +341,8 @@ export function artifactFromFence(
   return null;
 }
 
+export const UNTITLED_ARTIFACT_KEY_SEGMENT = "(untitled)";
+
 export function artifactKey(
   draft: Pick<ArtifactDraft, "kind" | "title" | "origin" | "id" | "untitled">,
 ): string {
@@ -349,7 +351,7 @@ export function artifactKey(
     const normalized = normalizeArtifactId(draft.id);
     if (normalized) return `${draft.kind}:id:${normalized}`;
   }
-  if (draft.untitled) return `${draft.kind}:untitled`;
+  if (draft.untitled) return `${draft.kind}:${UNTITLED_ARTIFACT_KEY_SEGMENT}`;
   return `${draft.kind}:${normalizeArtifactTitleKey(draft.title)}`;
 }
 
@@ -452,7 +454,12 @@ export function extractArtifacts(
       // Only take the direct key match unconditionally when the explicit id matches too; if an
       // earlier title-keyed bucket later adopted an id, fall through to check sibling ambiguity.
       let existing =
-        directByKey && (isAnswer || directByKey.id === draft.id) ? directByKey : undefined;
+        directByKey &&
+        (isAnswer ||
+          (directByKey.id === draft.id &&
+            Boolean(directByKey.untitled) === Boolean(draft.untitled)))
+          ? directByKey
+          : undefined;
       if (!existing && !isAnswer) {
         if (draft.id) {
           for (const candidate of byKey.values()) {
@@ -550,7 +557,12 @@ export function withDraft(
       : undefined;
   const byExactKey =
     !byOrigin && !byExplicitId
-      ? artifacts.find((artifact) => artifact.key === key && (isAnswer || artifact.id === draft.id))
+      ? artifacts.find(
+          (artifact) =>
+            artifact.key === key &&
+            (isAnswer ||
+              (artifact.id === draft.id && Boolean(artifact.untitled) === Boolean(draft.untitled))),
+        )
       : undefined;
   const bySimilarTitle =
     !byOrigin && !byExplicitId && !byExactKey && !isAnswer && !draft.untitled

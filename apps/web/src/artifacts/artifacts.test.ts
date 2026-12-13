@@ -247,7 +247,18 @@ describe("stable artifact identity", () => {
         "```html\n<!doctype html><html><head><title>Web page</title></head><body>named</body></html>\n```",
       ),
     ]);
-    expect(untitledAndNamed.map((item) => item.key)).toEqual(["html:untitled", "html:web page"]);
+    expect(untitledAndNamed.map((item) => item.key)).toEqual(["html:(untitled)", "html:web page"]);
+    const untitledAndExplicitUntitled = extractArtifacts([
+      message("u3", "```html\n<!doctype html><html><body>no title</body></html>\n```"),
+      message(
+        "u4",
+        '```html title="Untitled"\n<!doctype html><html><body>explicit untitled</body></html>\n```',
+      ),
+    ]);
+    expect(untitledAndExplicitUntitled.map((item) => item.key)).toEqual([
+      "html:(untitled)",
+      "html:untitled",
+    ]);
 
     // A fence opened with 3 backticks and closed with 4 backticks is both closed and extractable.
     const longerCloser = message(
