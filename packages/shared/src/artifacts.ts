@@ -351,16 +351,26 @@ export function extractArtifacts(
       const isAnswer = draft.origin?.fence === null;
       const normalizedTitle = normalizeArtifactTitleKey(draft.title);
       let existing = byKey.get(key);
-      if (!existing && !isAnswer && !draft.id) {
-        for (const candidate of byKey.values()) {
-          if (
-            !candidate.isAnswer &&
-            !candidate.id &&
-            candidate.kind === draft.kind &&
-            areSimilarArtifactTitles(candidate.normalizedTitle, normalizedTitle)
-          ) {
-            existing = candidate;
-            break;
+      if (!existing && !isAnswer) {
+        if (draft.id) {
+          for (const candidate of byKey.values()) {
+            if (!candidate.isAnswer && candidate.kind === draft.kind && candidate.id === draft.id) {
+              existing = candidate;
+              break;
+            }
+          }
+        }
+        if (!existing) {
+          for (const candidate of byKey.values()) {
+            if (
+              !candidate.isAnswer &&
+              candidate.kind === draft.kind &&
+              !(candidate.id && draft.id && candidate.id !== draft.id) &&
+              areSimilarArtifactTitles(candidate.normalizedTitle, normalizedTitle)
+            ) {
+              existing = candidate;
+              break;
+            }
           }
         }
       }
@@ -376,6 +386,8 @@ export function extractArtifacts(
       } else {
         existing.versions.push(draft);
         existing.title = draft.title;
+        existing.normalizedTitle = normalizedTitle;
+        if (!existing.id && draft.id) existing.id = draft.id;
       }
     }
   }
@@ -402,6 +414,14 @@ export function withDraft(
   const draftNormalizedTitle = normalizeArtifactTitleKey(draft.title);
   const found =
     artifacts.find((artifact) => artifact.key === key) ??
+    (!isAnswer && draft.id
+      ? artifacts.find(
+          (artifact) =>
+            !artifact.key.startsWith("answer:") &&
+            artifact.kind === draft.kind &&
+            artifact.id === draft.id,
+        )
+      : undefined) ??
     (draft.origin
       ? artifacts.find((artifact) =>
           artifact.versions.some(
@@ -412,12 +432,12 @@ export function withDraft(
           ),
         )
       : undefined) ??
-    (!isAnswer && !draft.id
+    (!isAnswer
       ? artifacts.find(
           (artifact) =>
             !artifact.key.startsWith("answer:") &&
-            !artifact.id &&
             artifact.kind === draft.kind &&
+            !(artifact.id && draft.id && artifact.id !== draft.id) &&
             areSimilarArtifactTitles(
               normalizeArtifactTitleKey(artifact.title),
               draftNormalizedTitle,

@@ -173,5 +173,31 @@ describe("stable artifact identity", () => {
     expect(renamed[0]!.key).toBe("html:id:model-picker");
     expect(renamed[0]!.title).toBe("Completely Renamed Selector");
     expect(renamed[0]!.versions).toHaveLength(2);
+
+    const transitioned = extractArtifacts([
+      message(
+        "t1",
+        "```html\n<!doctype html><html><head><title>Model Picker</title></head><body>v1</body></html>\n```",
+      ),
+      message(
+        "t2",
+        '```html id="picker"\n<!doctype html><html><head><title>Model Picker</title></head><body>v2</body></html>\n```',
+      ),
+      message(
+        "t3",
+        '```html id="picker"\n<!doctype html><html><head><title>Brand New Name</title></head><body>v3</body></html>\n```',
+      ),
+      message(
+        "t4",
+        "```html\n<!doctype html><html><head><title>Brand New Name</title></head><body>v4</body></html>\n```",
+      ),
+      message(
+        "t5",
+        '```html id="other-widget"\n<!doctype html><html><head><title>Brand New Name</title></head><body>other</body></html>\n```',
+      ),
+    ]);
+    expect(transitioned).toHaveLength(2);
+    expect(transitioned[0]!.versions).toHaveLength(4);
+    expect(transitioned[1]!.key).toBe("html:id:other-widget");
   });
 });
