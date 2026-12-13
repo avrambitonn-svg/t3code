@@ -114,3 +114,64 @@ describe("preview error reporting", () => {
     expect(useArtifactStore.getState().errors[k1]).toBeUndefined();
   });
 });
+
+describe("stable artifact identity", () => {
+  it("groups versions across separator, case, version suffix, and minor title edits", () => {
+    const history = [
+      message(
+        "m1",
+        "```html\n<!doctype html><html><head><title>Round Table · בורר מודלים</title></head><body>v1</body></html>\n```",
+      ),
+      message(
+        "m2",
+        "```html\n<!doctype html><html><head><title>Round Table - בורר מודלים (v2)</title></head><body>v2</body></html>\n```",
+      ),
+      message(
+        "m3",
+        "```html\n<!doctype html><html><head><title>Round Table — בורר המודלים · גרסה 3</title></head><body>v3</body></html>\n```",
+      ),
+    ];
+    const artifacts = extractArtifacts(history);
+    expect(artifacts).toHaveLength(1);
+    expect(artifacts[0]!.versions).toHaveLength(3);
+    expect(artifacts[0]!.key).toBe("html:round table בורר מודלים");
+    // Clicking the v3 card resolves inside the same artifact rather than creating a duplicate.
+    const v3CardDraft = artifactFromFence(
+      "html",
+      "<!doctype html><html><head><title>Round Table — בורר המודלים · גרסה 3</title></head><body>v3</body></html>",
+      null,
+    )!;
+    const opened = withDraft(artifacts, v3CardDraft);
+    expect(opened.artifacts).toHaveLength(1);
+    expect(opened.version).toBe(2);
+  });
+
+  it("keeps distinct numbered artifacts separate while honoring explicit artifact ids across renames", () => {
+    const numbered = extractArtifacts([
+      message(
+        "n1",
+        "```html\n<!doctype html><html><head><title>Chart 1</title></head><body>a</body></html>\n```",
+      ),
+      message(
+        "n2",
+        "```html\n<!doctype html><html><head><title>Chart 2</title></head><body>b</body></html>\n```",
+      ),
+    ]);
+    expect(numbered).toHaveLength(2);
+
+    const renamed = extractArtifacts([
+      message(
+        "r1",
+        '```html id="model-picker"\n<!doctype html><html><head><title>Old Picker</title></head><body>v1</body></html>\n```',
+      ),
+      message(
+        "r2",
+        '```html\n<!doctype html><html><head><meta name="artifact-id" content="model-picker"><title>Completely Renamed Selector</title></head><body>v2</body></html>\n```',
+      ),
+    ]);
+    expect(renamed).toHaveLength(1);
+    expect(renamed[0]!.key).toBe("html:id:model-picker");
+    expect(renamed[0]!.title).toBe("Completely Renamed Selector");
+    expect(renamed[0]!.versions).toHaveLength(2);
+  });
+});

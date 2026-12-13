@@ -28,6 +28,7 @@ export const DEFAULT_ARTIFACT_TITLE_FALLBACKS: ArtifactTitleFallbacks = {
 };
 
 export interface ArtifactVersion {
+  readonly id?: string;
   readonly origin?: ArtifactOrigin;
   readonly code: string;
   readonly language: string;
@@ -41,6 +42,7 @@ export interface ArtifactDraft extends ArtifactVersion {
 
 export interface Artifact {
   readonly key: string;
+  readonly id?: string;
   readonly kind: ArtifactKind;
   readonly title: string;
   /** Oldest first: a later fence with the same key is the next version. */
@@ -86,10 +88,88 @@ function looksLikeReactComponent(code: string): boolean {
   );
 }
 
+const TRAILING_VERSION_PATTERN =
+  /(?:\s*[-–—·•:|/(]\s*|\s+)(?:v\d+(?:\.\d+)*|ver(?:sion)?\s*\d+(?:\.\d+)*|גרסה\s*\d+(?:\.\d+)*)\s*\)?$/iu;
+
+export function normalizeArtifactId(raw: string): string {
+  return raw
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+}
+
+/** Normalizes punctuation, spacing, case, and trailing version labels into a stable comparison key. */
+export function normalizeArtifactTitleKey(title: string): string {
+  let cleaned = title.normalize("NFKC").trim().toLowerCase();
+  for (let i = 0; i < 3; i++) {
+    const stripped = cleaned.replace(TRAILING_VERSION_PATTERN, "").trim();
+    if (!stripped || stripped === cleaned) break;
+    cleaned = stripped;
+  }
+  const tokens = cleaned.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return tokens || title.normalize("NFKC").trim().toLowerCase();
+}
+
+function boundedLevenshtein(a: string, b: string, maxDistance: number): number {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > maxDistance) return maxDistance + 1;
+  const previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  const current = new Array<number>(b.length + 1);
+  for (let i = 1; i <= a.length; i++) {
+    current[0] = i;
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const value = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + cost);
+      current[j] = value;
+      if (value < rowMin) rowMin = value;
+    }
+    if (rowMin > maxDistance) return maxDistance + 1;
+    for (let j = 0; j <= b.length; j++) previous[j] = current[j]!;
+  }
+  return previous[b.length]!;
+}
+
+/** True when two normalized title keys differ only by a minor typo/edit (never distinct numbers). */
+export function areSimilarArtifactTitles(a: string, b: string): boolean {
+  if (a === b) return true;
+  const minLen = Math.min(a.length, b.length);
+  const maxLen = Math.max(a.length, b.length);
+  if (minLen < 6) return false;
+  // Never merge distinct numbered titles like "Chart 1" and "Chart 2".
+  if (a.replace(/\D+/g, " ").trim() !== b.replace(/\D+/g, " ").trim()) return false;
+  const distance = boundedLevenshtein(a, b, 2);
+  return distance <= 2 && distance / maxLen <= 0.2;
+}
+
+function idFromInfo(info: string): string | null {
+  const match = /(?:^|\s)id\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"']+))/i.exec(info);
+  const value = (match?.[1] ?? match?.[2] ?? match?.[3] ?? "").trim();
+  return value || null;
+}
+
+function idFromMarkup(code: string): string | null {
+  const metaFirst =
+    /<meta[^>]*\bname\s*=\s*["']artifact-id["'][^>]*\bcontent\s*=\s*["']([^"']{1,120})["']/i.exec(
+      code,
+    )?.[1];
+  if (metaFirst?.trim()) return metaFirst.trim();
+  const contentFirst =
+    /<meta[^>]*\bcontent\s*=\s*["']([^"']{1,120})["'][^>]*\bname\s*=\s*["']artifact-id["']/i.exec(
+      code,
+    )?.[1];
+  if (contentFirst?.trim()) return contentFirst.trim();
+  const dataAttr = /\bdata-artifact-id\s*=\s*["']([^"']{1,120})["']/i.exec(code)?.[1];
+  return dataAttr?.trim() || null;
+}
+
 function titleFromInfo(info: string): string | null {
   const quoted = /title\s*=\s*"([^"]+)"|title\s*=\s*'([^']+)'/.exec(info);
   if (quoted) return (quoted[1] ?? quoted[2] ?? "").trim() || null;
-  const rest = info.trim().split(/\s+/).slice(1).join(" ").trim();
+  const withoutId = info.replace(/(?:^|\s)id\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"']+)/gi, " ");
+  const rest = withoutId.trim().split(/\s+/).slice(1).join(" ").trim();
   return rest.length > 0 && !rest.includes("=") && !rest.startsWith("{") ? rest : null;
 }
 
@@ -108,12 +188,22 @@ export function artifactFromFence(
   rawCode: string,
   fenceTitle: string | null,
   fallbacks: ArtifactTitleFallbacks = DEFAULT_ARTIFACT_TITLE_FALLBACKS,
+  fenceId: string | null = null,
 ): ArtifactDraft | null {
   const code = normalizeCode(rawCode);
   const lang = language.toLowerCase();
   const named = fenceTitle?.trim() || null;
+  const rawId = fenceId?.trim() || idFromMarkup(code);
+  const normalizedId = rawId ? normalizeArtifactId(rawId) : "";
+  const idProp = normalizedId ? { id: normalizedId } : {};
   if ((lang === "md" || lang === "markdown") && code.trim()) {
-    return { kind: "markdown", language: "md", code, title: named ?? documentTitle(code) };
+    return {
+      kind: "markdown",
+      language: "md",
+      code,
+      title: named ?? documentTitle(code),
+      ...idProp,
+    };
   }
   if (lang === "svg" || (lang === "xml" && /^\s*(?:<\?xml[^>]*>\s*)?<svg[\s>]/i.test(code))) {
     if (!/<svg[\s>]/i.test(code) || !/<\/svg>\s*$/i.test(code)) return null;
@@ -122,6 +212,7 @@ export function artifactFromFence(
       language: "svg",
       code,
       title: named ?? titleFromSvg(code) ?? fallbacks.svg,
+      ...idProp,
     };
   }
   if (lang === "html" || lang === "htm") {
@@ -133,6 +224,7 @@ export function artifactFromFence(
       language: "html",
       code,
       title: named ?? titleFromHtml(code) ?? fallbacks.html,
+      ...idProp,
     };
   }
   if (REACT_LANGUAGES.has(lang)) {
@@ -143,14 +235,21 @@ export function artifactFromFence(
       language: lang === "react" ? "jsx" : lang,
       code,
       title: named ?? (name ? spacedName(name) : fallbacks.react),
+      ...idProp,
     };
   }
   return null;
 }
 
-export function artifactKey(draft: Pick<ArtifactDraft, "kind" | "title" | "origin">): string {
-  if (draft.origin?.fence === null) return `answer:${draft.title.toLowerCase()}`;
-  return `${draft.kind}:${draft.title.toLowerCase()}`;
+export function artifactKey(
+  draft: Pick<ArtifactDraft, "kind" | "title" | "origin" | "id">,
+): string {
+  if (draft.origin?.fence === null) return `answer:${normalizeArtifactTitleKey(draft.title)}`;
+  if (draft.id) {
+    const normalized = normalizeArtifactId(draft.id);
+    if (normalized) return `${draft.kind}:id:${normalized}`;
+  }
+  return `${draft.kind}:${normalizeArtifactTitleKey(draft.title)}`;
 }
 
 export function answerDraft(message: ArtifactMessage): ArtifactDraft {
@@ -186,7 +285,13 @@ function messageFences(
   for (const match of message.text.replace(/\r\n/g, "\n").matchAll(FENCE_PATTERN)) {
     const info = match[2] ?? "";
     const language = info.trim().split(/[\s{:]/)[0] ?? "";
-    const draft = artifactFromFence(language, match[3] ?? "", titleFromInfo(info), fallbacks);
+    const draft = artifactFromFence(
+      language,
+      match[3] ?? "",
+      titleFromInfo(info),
+      fallbacks,
+      idFromInfo(info),
+    );
     if (draft) {
       drafts.push({
         ...draft,
@@ -222,24 +327,65 @@ export function extractArtifacts(
 ): ReadonlyArray<Artifact> {
   const byKey = new Map<
     string,
-    { kind: ArtifactKind; title: string; versions: ArtifactVersion[] }
+    {
+      id?: string;
+      kind: ArtifactKind;
+      title: string;
+      normalizedTitle: string;
+      isAnswer: boolean;
+      versions: ArtifactVersion[];
+    }
   >();
+  const answerTitleKey =
+    answer?.origin?.fence === null ? normalizeArtifactTitleKey(answer.title) : null;
   for (const message of messages) {
     const drafts = messageFences(message, fallbacks);
-    if (answer?.origin?.fence === null && documentTitle(message.text) === answer.title) {
+    if (
+      answerTitleKey !== null &&
+      normalizeArtifactTitleKey(documentTitle(message.text)) === answerTitleKey
+    ) {
       drafts.push(answerDraft(message));
     }
     for (const draft of drafts) {
       const key = artifactKey(draft);
-      const existing = byKey.get(key);
+      const isAnswer = draft.origin?.fence === null;
+      const normalizedTitle = normalizeArtifactTitleKey(draft.title);
+      let existing = byKey.get(key);
+      if (!existing && !isAnswer && !draft.id) {
+        for (const candidate of byKey.values()) {
+          if (
+            !candidate.isAnswer &&
+            !candidate.id &&
+            candidate.kind === draft.kind &&
+            areSimilarArtifactTitles(candidate.normalizedTitle, normalizedTitle)
+          ) {
+            existing = candidate;
+            break;
+          }
+        }
+      }
       if (!existing) {
-        byKey.set(key, { kind: draft.kind, title: draft.title, versions: [draft] });
+        byKey.set(key, {
+          ...(draft.id ? { id: draft.id } : {}),
+          kind: draft.kind,
+          title: draft.title,
+          normalizedTitle,
+          isAnswer,
+          versions: [draft],
+        });
       } else {
         existing.versions.push(draft);
+        existing.title = draft.title;
       }
     }
   }
-  return [...byKey.entries()].map(([key, value]) => ({ key, ...value }));
+  return [...byKey.entries()].map(([key, value]) => ({
+    key,
+    ...(value.id ? { id: value.id } : {}),
+    kind: value.kind,
+    title: value.title,
+    versions: value.versions,
+  }));
 }
 
 /** The artifact list with `draft` in it, so a fence the scan missed still opens. */
@@ -252,7 +398,32 @@ export function withDraft(
   readonly version: number;
 } {
   const key = artifactKey(draft);
-  const found = artifacts.find((artifact) => artifact.key === key);
+  const isAnswer = draft.origin?.fence === null;
+  const draftNormalizedTitle = normalizeArtifactTitleKey(draft.title);
+  const found =
+    artifacts.find((artifact) => artifact.key === key) ??
+    (draft.origin
+      ? artifacts.find((artifact) =>
+          artifact.versions.some(
+            (candidate) =>
+              candidate.origin?.messageId === draft.origin?.messageId &&
+              candidate.origin?.fence === draft.origin?.fence &&
+              candidate.code === draft.code,
+          ),
+        )
+      : undefined) ??
+    (!isAnswer && !draft.id
+      ? artifacts.find(
+          (artifact) =>
+            !artifact.key.startsWith("answer:") &&
+            !artifact.id &&
+            artifact.kind === draft.kind &&
+            areSimilarArtifactTitles(
+              normalizeArtifactTitleKey(artifact.title),
+              draftNormalizedTitle,
+            ),
+        )
+      : undefined);
   if (found) {
     const version = found.versions.findIndex(
       (candidate) =>
@@ -264,6 +435,7 @@ export function withDraft(
     if (version >= 0) return { artifacts, artifact: found, version };
     const grown = {
       ...found,
+      title: draft.title,
       versions: [...found.versions, draft],
     };
     return {
@@ -274,6 +446,7 @@ export function withDraft(
   }
   const alone: Artifact = {
     key,
+    ...(draft.id ? { id: draft.id } : {}),
     kind: draft.kind,
     title: draft.title,
     versions: [draft],

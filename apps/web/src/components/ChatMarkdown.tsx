@@ -251,6 +251,7 @@ import { handleMarkdownFragmentClick } from "./chat/markdownFragments";
 import { hastHasText, hastPlainTextDeep, plainHastText } from "./chat/markdownHast.logic";
 import {
   extractCodeBlock,
+  extractFenceId,
   extractFenceLanguage,
   extractFenceTitle,
   extractPreCodeMeta,
@@ -2047,7 +2048,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
     }
 
     const language = extractFenceLanguage(codeBlock.className);
-    const fenceTitle = extractFenceTitle(extractPreCodeMeta(node));
+    const fenceMeta = extractPreCodeMeta(node);
+    const fenceTitle = extractFenceTitle(fenceMeta);
+    const fenceId = extractFenceId(fenceMeta);
     const highlightedCode = (
       <RenderErrorBoundary
         resetKeys={[codeBlock.code, language, diffThemeName, isStreaming]}
@@ -2070,7 +2073,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       </RenderErrorBoundary>
     );
     if (previewMarkdownFences && threadRef && isClosedCodeFence(node, text, codeBlock.code)) {
-      const artifact = artifactFromFence(language, codeBlock.code, fenceTitle);
+      const artifact = artifactFromFence(language, codeBlock.code, fenceTitle, fenceId);
       if (artifact) {
         const offset = node?.position?.start.offset;
         const draft =

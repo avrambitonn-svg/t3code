@@ -7,9 +7,12 @@ import type {
   WorkingArtifact,
 } from "@t3tools/contracts";
 import {
+  areSimilarArtifactTitles,
   artifactKey,
   extractArtifacts,
   matchesWorkingArtifact,
+  normalizeArtifactId,
+  normalizeArtifactTitleKey,
   resolveWorkingArtifact,
   withDraft,
   workingArtifactRef,
@@ -211,7 +214,14 @@ export function findThreadArtifact(
     const exact = artifacts.find((candidate) => candidate.key === key);
     if (exact) return exact;
     const lower = key.toLowerCase();
-    return artifacts.find((candidate) => candidate.key.toLowerCase() === lower) ?? null;
+    const byLower = artifacts.find((candidate) => candidate.key.toLowerCase() === lower);
+    if (byLower) return byLower;
+    const normalizedId = normalizeArtifactId(key);
+    if (normalizedId) {
+      const byId = artifacts.find((candidate) => candidate.id === normalizedId);
+      if (byId) return byId;
+    }
+    return null;
   }
   if (query.title !== undefined) {
     const title = query.title.trim();
@@ -222,6 +232,11 @@ export function findThreadArtifact(
       (candidate) => artifactKey({ kind: candidate.kind, title }) === candidate.key,
     );
     if (byNormalizedKey) return byNormalizedKey;
+    const normalizedQuery = normalizeArtifactTitleKey(title);
+    const bySimilar = artifacts.find((candidate) =>
+      areSimilarArtifactTitles(normalizeArtifactTitleKey(candidate.title), normalizedQuery),
+    );
+    if (bySimilar) return bySimilar;
     const partial = artifacts.filter((candidate) => candidate.title.toLowerCase().includes(lower));
     if (partial.length === 1) return partial[0]!;
   }
