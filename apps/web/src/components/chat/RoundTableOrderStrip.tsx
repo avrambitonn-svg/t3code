@@ -273,7 +273,7 @@ export function RoundTableOrderStrip({
   const setPlan = useRoomStore((s) => s.setPlan);
   const structure = useQuietThreadProjection(threadRef);
   const answered = answeredSeats(structure?.projection);
-  const { eligible, first } = planRound(selections, plan, answered);
+  const { eligible, first, pauses: activePauses } = planRound(selections, plan, answered);
   const multi = selections.length > 1;
   const entryFor = (id: ProviderInstanceId) =>
     providerInstanceEntries.find((e) => e.instanceId === id);
@@ -281,14 +281,7 @@ export function RoundTableOrderStrip({
   const color = (id: ProviderInstanceId) =>
     speakerColor(entryFor(id)?.driverKind ?? id, entryFor(id)?.accentColor);
   const update = (patch: RoomPlan) => {
-    const next = { ...patch };
-    const result = planRound(selections, next, answered);
-    if (!result.first.length && result.eligible[0]) {
-      const pauses = { ...next.pauses };
-      delete pauses[result.eligible[0].instanceId];
-      next.pauses = pauses;
-    }
-    setPlan(key, next);
+    setPlan(key, { ...patch, pauses: planRound(selections, patch, answered).pauses });
   };
   const pause = (id: ProviderInstanceId, value?: Pause) => {
     const pauses = { ...plan?.pauses };
@@ -352,7 +345,7 @@ export function RoundTableOrderStrip({
           save(next);
         };
         const replace = (next: ModelSelection) => save(order.map((s) => (s === seat ? next : s)));
-        const paused = plan?.pauses?.[id];
+        const paused = activePauses[id];
         const responding = first.includes(seat);
         const selectedStart = plan?.start === id;
         const firstHere = first[0] === seat && position > 0;
@@ -560,7 +553,7 @@ export function RoundTableOrderStrip({
           )}
           <div className="flex flex-wrap items-center gap-1.5">
             {eligible.map(({ instanceId: id }, i) => {
-              const skip = plan?.pauses?.[id];
+              const skip = activePauses[id];
               return (
                 <div key={id} className="flex items-center gap-1">
                   {i > 0 && (
@@ -593,8 +586,8 @@ export function RoundTableOrderStrip({
             })}
           </div>
           {debate &&
-            selections.map(({ instanceId: id }) => {
-              const skip = plan?.pauses?.[id];
+            eligible.map(({ instanceId: id }) => {
+              const skip = activePauses[id];
               return skip ? (
                 <Duration
                   key={id}

@@ -35,6 +35,7 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
+import { answeredSeats, planRound } from "~/roomPlan";
 import { useRoomStore } from "~/roomStore";
 import {
   scopeProjectRef,
@@ -141,7 +142,7 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   expect(messages()).toEqual([sent]);
 });
 
-it.each(["survivor", "reorder", "pause", "from"] as const)(
+it.each(["survivor", "reorder", "pause", "from", "entire", "resume", "later"] as const)(
   "dispatches the selected discussion roster after %s",
   async (scenario) => {
     await page.viewport(1440, 940);
@@ -217,7 +218,7 @@ it.each(["survivor", "reorder", "pause", "from"] as const)(
     ).toContain("Discussion · 2");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await expect.element(page.getByText("Applies to all rooms")).toBeVisible();
-    if (scenario === "pause") {
+    if (["pause", "entire", "from"].includes(scenario)) {
       useRoomStore.getState().setDebateEnabled(true);
       useRoomStore.getState().setRoundLimit(null);
     }
@@ -241,8 +242,38 @@ it.each(["survivor", "reorder", "pause", "from"] as const)(
 
       await page.getByRole("button", { name: "2", exact: true }).click();
       await expect.element(page.getByText("Returns in round 3")).toBeVisible();
-    } else if (scenario === "from") {
-      await page.getByRole("button", { name: "From here on" }).click();
+    } else if (scenario === "from" || scenario === "entire") {
+      await page.getByRole("button", { name: "Claude", exact: true }).click();
+      await page.getByRole("button", { name: "Entire discussion" }).click();
+      if (scenario === "from") {
+        await page.getByRole("button", { name: "From here on" }).click();
+        await expect.element(page.getByText("Returns next message")).not.toBeInTheDocument();
+        expect(
+          document.querySelector("[data-chat-provider-model-picker-label]")?.textContent,
+        ).not.toContain("paused");
+      }
+    } else if (scenario === "resume" || scenario === "later") {
+      const broken = roomThread(thread.id, ["completed", "failed"]);
+      broken.runs[0]!.providerInstanceId = CLAUDE;
+      publishThread(broken);
+      if (scenario === "later") {
+        await vi.waitFor(() =>
+          expect(
+            document.querySelector("[data-chat-provider-model-picker-label]")?.textContent,
+          ).toContain("Continue · Codex"),
+        );
+        publishThread({
+          ...broken,
+          messages: broken.messages.map((m, i) =>
+            i === 1 ? { ...m, text: roomTurnText("Codex", 4) } : m,
+          ),
+        });
+      }
+      await vi.waitFor(() =>
+        expect(
+          document.querySelector("[data-chat-provider-model-picker-label]")?.textContent,
+        ).toContain(scenario === "resume" ? "Continue · Codex" : "Discussion · 2"),
+      );
     } else {
       const move = page.getByRole("button", { name: /Drag to reorder GPT-5.4/ });
       const levels = page.getByRole("combobox", { name: /Reasoning effort/ });
@@ -268,14 +299,25 @@ it.each(["survivor", "reorder", "pause", "from"] as const)(
     await userEvent.keyboard("{Enter}");
     const sent = () => dispatchedCommands().filter((c) => c.type === "message.dispatch");
     const expected =
-      scenario !== "reorder"
-        ? [CODEX_PROVIDER.instanceId]
-        : [CODEX_PROVIDER.instanceId, CLAUDE_PROVIDER.instanceId];
+      scenario === "later"
+        ? [CLAUDE_PROVIDER.instanceId, CODEX_PROVIDER.instanceId]
+        : scenario !== "reorder"
+          ? [CODEX_PROVIDER.instanceId]
+          : [CODEX_PROVIDER.instanceId, CLAUDE_PROVIDER.instanceId];
     await vi.waitFor(
       () => expect(sent().map((c) => c.modelSelection?.instanceId)).toEqual(expected),
       { timeout: 5000 },
     );
     expect(sent()).toHaveLength(expected.length);
+    if (scenario === "entire" || scenario === "from") {
+      const key = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+      await vi.waitFor(() => expect(useRoomStore.getState().plans[key]).toBeUndefined());
+      if (scenario === "entire") expect(useRoomStore.getState().debates[key]).toBeUndefined();
+      else expect(useRoomStore.getState().debates[key]?.speakers[0]?.skip).toBe(0);
+      useRoomStore.getState().setDebateEnabled(false);
+      useRoomStore.getState().setRoundLimit(10);
+      useRoomStore.getState().endDebate(key);
+    }
     if (scenario === "pause") {
       const key = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
       await vi.waitFor(() =>
@@ -427,6 +469,8 @@ it("cancels old room speakers before ordinary stop and resend without a debate",
       "thread.stop",
     ]),
   );
+  const key = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+  expect(useRoomStore.getState().plans[key]?.full).toBe(true);
   publishThread(roomThread("room-stop", ["interrupted", "cancelled", "cancelled"]));
   await vi.waitFor(() =>
     expect(document.querySelector('[aria-label="Stop generation"]')).toBeNull(),
@@ -622,4 +666,34 @@ it("counts partial rounds and brings a paused speaker back in round three", asyn
         .map((c) => c.text),
     ).toEqual([0, 1, 2].map((i) => roomTurnText("speaker " + i, 3))),
   );
+});
+
+it("recovers only incomplete opening rounds and discards pauses outside the start position", () => {
+  const thread = roomThread("plan", ["completed", "interrupted", "cancelled"]);
+  const seats = thread.runs.map((run, i) => ({
+    ...run.modelSelection,
+    instanceId: ProviderInstanceId.make("agent-" + i),
+  }));
+  const answered = answeredSeats({
+    ...thread,
+    runs: thread.runs.map((run, i) => ({ ...run, providerInstanceId: seats[i]!.instanceId })),
+  });
+  expect(planRound(seats, undefined, answered).first).toEqual(seats.slice(1));
+  expect(planRound(seats, { full: true }, answered).first).toEqual(seats);
+  expect(
+    planRound(
+      seats,
+      { start: seats[1]!.instanceId, pauses: { "agent-0": "all", "agent-2": 2 } },
+      answered,
+    ).pauses,
+  ).toEqual({ "agent-2": 2 });
+  const later = roomThread("later", [
+    "completed",
+    "completed",
+    "completed",
+    "completed",
+    "interrupted",
+    "cancelled",
+  ]);
+  expect(answeredSeats(later).size).toBe(0);
 });

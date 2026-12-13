@@ -96,7 +96,7 @@ function roundReachedConsensus(
  */
 export async function stopRoomDebate(
   ref: ScopedThreadRef,
-  options: { readonly interrupt?: boolean } = {},
+  options: { readonly interrupt?: boolean; readonly userStop?: boolean } = {},
 ): Promise<void> {
   const threadKey = scopedThreadKey(ref);
   const debate = useRoomStore.getState().debates[threadKey];
@@ -109,6 +109,16 @@ export async function stopRoomDebate(
   const waiting = projection ? queuedRoomRuns(projection, missing) : [];
   if (missing.size) {
     for (const run of projection?.runs ?? []) missing.delete(run.userMessageId);
+  }
+  // Explicit Stop means the next question opens a fresh round. Automatic
+  // cleanup on a lost connection should still offer first-round recovery.
+  const store = useRoomStore.getState();
+  if ((options.userStop || options.interrupt) && !store.plans[threadKey]) {
+    const lastId = projection?.runs.at(-1)?.userMessageId;
+    const last = projection?.messages.findLast((m) => m.id === lastId);
+    if (debate || pending || waiting.length || (last && parseRoomTurn(last.text))) {
+      store.setPlan(threadKey, { full: true });
+    }
   }
   // Enqueue all cancellations immediately on the thread's serial command lane.
   // Stop should not wait for the room's send loop or for projection delivery.
@@ -213,7 +223,12 @@ export async function advanceRoomDebate(
   ).length;
   if (runs.length < expected || finished < runs.length) return;
   // A message the user sent in between takes the floor: the debate is over.
-  if (!debateEnabled || runs.length > expected || current.every((run) => run.status === "failed")) {
+  if (
+    !debateEnabled ||
+    speakersFor(debate, roundLimit ?? Infinity).length < 2 ||
+    runs.length > expected ||
+    current.every((run) => run.status === "failed")
+  ) {
     useRoomStore.getState().endDebate(threadKey);
     return;
   }

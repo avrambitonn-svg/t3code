@@ -1,4 +1,6 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { answeredSeats, planRound } from "../../roomPlan";
+import { useQuietThreadProjection } from "../../state/entities";
 import { useRoomStore } from "../../roomStore";
 import { RoomPanel } from "./RoomPanel";
 import type {
@@ -326,6 +328,8 @@ export function ComposerModelPicker({
   const plan = useRoomStore((state) => state.plans[key]);
   const debate = useRoomStore((state) => state.debateEnabled);
   const limit = useRoomStore((state) => state.roundLimit);
+  const structure = useQuietThreadProjection(hasRoom ? threadRef : null);
+  const answered = answeredSeats(structure?.projection);
   const byId = new Map(roster.map((seat) => [seat.instanceId, seat]));
   const order = (saved?.order ?? []).map((seat) => byId.get(seat.instanceId) ?? seat);
   for (const seat of roster)
@@ -361,22 +365,12 @@ export function ComposerModelPicker({
     if (!keepDiscussion || next.length < 2) store.setPlan(key, undefined);
     else if (plan) {
       const enabled = new Set(next.map((s) => s.instanceId));
-      const pauses = Object.fromEntries(
-        next.flatMap((s) =>
-          plan.pauses?.[s.instanceId] ? [[s.instanceId, plan.pauses[s.instanceId]!]] : [],
-        ),
-      );
-      const from = Math.max(
-        0,
-        next.findIndex((s) => s.instanceId === plan.start),
-      );
-      if (next.slice(from).every((s) => pauses[s.instanceId]))
-        delete pauses[next[from]!.instanceId];
-      store.setPlan(key, {
+      const updated = {
         ...(plan.start && enabled.has(plan.start) ? { start: plan.start } : {}),
         full: !!plan.full,
-        pauses,
-      });
+      };
+      const { pauses } = planRound(next, { ...plan, ...updated }, answered);
+      store.setPlan(key, { ...updated, pauses });
     }
     setExplicitDiscussion(keepDiscussion);
   };
@@ -401,15 +395,19 @@ export function ComposerModelPicker({
       next,
     );
   };
-  const paused = Object.keys(plan?.pauses ?? {}).length;
-  const startIndex = roster.findIndex((s) => s.instanceId === plan?.start);
-  const firstId =
-    startIndex < 0
-      ? undefined
-      : roster.slice(startIndex).find((s) => !plan?.pauses?.[s.instanceId])?.instanceId;
-  const startName = instanceEntries.find((e) => e.instanceId === firstId)?.displayName;
+  const { first, eligible, pauses } = planRound(roster, plan, answered);
+  const paused = Object.keys(pauses).length;
+  const resume = !plan?.start && !plan?.full && eligible.length < roster.length;
+  const firstId = first[0]?.instanceId;
+  const startName = instanceEntries.find((e) => e.instanceId === firstId)?.displayName ?? firstId;
   const detail = [
-    startName ? gt`From ${{ name: startName }}` : "",
+    resume
+      ? startName
+        ? [gt`Continue`, startName].join(" · ")
+        : gt`Everyone has answered. Choose a full round in the model picker.`
+      : plan?.start && startName
+        ? gt`From ${{ name: startName }}`
+        : "",
     paused ? gt`${{ paused }} paused` : "",
     debate ? (limit === null ? gt`No limit` : gt`${{ limit }} rounds`) : "",
   ].filter(Boolean);
@@ -435,7 +433,7 @@ export function ComposerModelPicker({
       {...(discussion
         ? roster.length > 1
           ? {
-              multipleTriggerLabel: [gt`Discussion · ${{ count: roster.length }}`, ...detail].join(
+              multipleTriggerLabel: [gt`Discussion · ${{ count: first.length }}`, ...detail].join(
                 " · ",
               ),
             }

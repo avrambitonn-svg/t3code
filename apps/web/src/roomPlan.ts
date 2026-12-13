@@ -15,24 +15,33 @@ export interface RoomSeats {
 
 // Only a broken room round is resumable. An ordinary failed single-agent message
 // or an older debate before the user's latest message must not change the queue.
-export function answeredSeats(projection?: EnvironmentThreadStructure["projection"]) {
+export function answeredSeats(
+  projection?: Pick<EnvironmentThreadStructure["projection"], "messages" | "runs">,
+) {
   const answered = new Set<ProviderInstanceId>();
   if (!projection) return answered;
-  const turns = new Map(
-    projection.messages.filter((m) => m.role === "user").map((m) => [m.id, parseRoomTurn(m.text)]),
-  );
-  let round: number | undefined;
+  // Read only the tail. A later debate round or an ordinary new message
+  // always starts a fresh roster, even if an earlier round failed.
+  let handoff = false;
   let broken = false;
-  for (const run of projection.runs.toReversed()) {
-    const turn = turns.get(run.userMessageId);
-    if (turn?.summary || (round !== undefined && (turn?.round ?? 1) !== round)) break;
-    if (turn) round = turn.round;
+  for (let i = projection.runs.length - 1; i >= 0; i--) {
+    const run = projection.runs[i]!;
+    const message = projection.messages.findLast(
+      (m) => m.id === run.userMessageId && m.role === "user",
+    );
+    if (!message) break;
+    const turn = parseRoomTurn(message.text);
+    if (turn && (turn.summary || turn.round !== 1)) break;
     if (run.status === "completed") answered.add(run.providerInstanceId);
     else if (["failed", "cancelled", "interrupted"].includes(run.status)) broken = true;
-    else return new Set<ProviderInstanceId>();
-    if (!turn) break;
+    else break;
+    if (!turn) {
+      if (handoff && broken) return answered;
+      break;
+    }
+    handoff = true;
   }
-  if (!broken || round === undefined) answered.clear();
+  answered.clear();
   return answered;
 }
 
@@ -48,6 +57,13 @@ export function planRound(
       : plan?.full
         ? seats
         : seats.filter((s) => !answered.has(s.instanceId));
-  const first = eligible.filter((s) => !plan?.pauses?.[s.instanceId]);
-  return { eligible, first };
+  const pauses: Record<string, Pause> = {};
+  for (const seat of eligible) {
+    const skip = plan?.pauses?.[seat.instanceId];
+    if (skip) pauses[seat.instanceId] = skip;
+  }
+  if (eligible[0] && eligible.every((s) => pauses[s.instanceId]))
+    delete pauses[eligible[0].instanceId];
+  const first = eligible.filter((s) => !pauses[s.instanceId]);
+  return { eligible, first, pauses };
 }

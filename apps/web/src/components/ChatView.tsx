@@ -2244,7 +2244,9 @@ export default function ChatView(props: ChatViewProps) {
       return;
     // Both commands use the thread's serial lane. Schedule Stop immediately
     // behind cancellation even if a queue command fails.
-    const draining = stopRoomDebate(scopeThreadRef(environmentId, activeThread.id));
+    const draining = stopRoomDebate(scopeThreadRef(environmentId, activeThread.id), {
+      userStop: true,
+    });
     const result = await interruptThreadTurn({
       environmentId,
       input: { threadId: activeThread.id },

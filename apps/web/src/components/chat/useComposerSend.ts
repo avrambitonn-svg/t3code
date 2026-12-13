@@ -813,7 +813,8 @@ export function useComposerSend(input: ComposerSendInput) {
           )?.projection
         : undefined,
     );
-    const roundTableSelections = roster ? planRound(roster, plan, answered).first : null;
+    const roundPlan = roster ? planRound(roster, plan, answered) : null;
+    const roundTableSelections = roundPlan?.first ?? null;
     if (roundTableSelections?.length === 0 && !queuedRunEdit.isEditing) {
       setThreadError(
         activeThread.id,
@@ -1214,7 +1215,7 @@ export function useComposerSend(input: ComposerSendInput) {
         roster?.filter(
           (seat) =>
             roundTableSelections?.includes(seat) ||
-            (roomState.debateEnabled && plan?.pauses?.[seat.instanceId] !== "all"),
+            (roomState.debateEnabled && roundPlan?.pauses[seat.instanceId] !== "all"),
         ) ??
         [],
       providerInstanceEntries,
@@ -1253,7 +1254,7 @@ export function useComposerSend(input: ComposerSendInput) {
 
     const speakers: RoomSpeaker[] = multipleTargets.map((target, index) => {
       const selection = target.selection;
-      const skip = plan?.pauses?.[selection.instanceId];
+      const skip = roundPlan?.pauses[selection.instanceId];
       return {
         selection,
         label: roundTableSpeakerLabel(selection, providerInstanceEntries),
@@ -1764,8 +1765,6 @@ export function useComposerSend(input: ComposerSendInput) {
           : queueRoomTurns(scopedThreadKey(roomThreadRef), async (queue) => {
               // Queued in order, so each speaker answers after the one before and sees its reply.
               if ((await startPromise)._tag === "Failure") return;
-              if (plan && useRoomStore.getState().plans[routeThreadKey] === plan)
-                roomState.setPlan(routeThreadKey, undefined);
               for (const follower of roundTableFollowers) {
                 if (queue.stopped) return;
                 const followerResult = await startThreadTurn({
@@ -1793,7 +1792,7 @@ export function useComposerSend(input: ComposerSendInput) {
                 }
               }
               const firstSpeaker = openingTargets[0];
-              if (!queue.stopped && firstSpeaker) {
+              if (!queue.stopped && firstSpeaker && speakers.length > 1) {
                 useRoomStore.getState().startDebate(scopedThreadKey(roomThreadRef), {
                   environmentId,
                   threadId: threadIdForSend,
@@ -1836,6 +1835,8 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (plan && useRoomStore.getState().plans[routeThreadKey] === plan)
+          roomState.setPlan(routeThreadKey, undefined);
         await seating;
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
