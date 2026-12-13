@@ -105,6 +105,7 @@ export const useRoomStore = create<RoomStore>()(
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
       partialize: (state) => ({
+        seats: state.seats,
         debateEnabled: state.debateEnabled,
         roundLimit: state.roundLimit,
         rolesEnabled: state.rolesEnabled,

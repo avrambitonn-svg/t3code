@@ -225,6 +225,11 @@ it.each(["survivor", "reorder", "pause", "from"] as const)(
     if (scenario === "survivor") {
       await page.getByRole("switch", { name: /Claude/ }).click();
       await vi.waitFor(() => expect(count()).toBe("1"));
+      const key = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+      const saved = JSON.parse(localStorage.getItem("t3code:room:v1")!).state;
+      expect(saved.seats[key].enabled).toEqual([CODEX_PROVIDER.instanceId]);
+      expect(saved.seats[key].order[0].instanceId).toBe(CLAUDE);
+      expect(saved.plans).toBeUndefined();
     } else if (scenario === "pause") {
       await page.getByRole("button", { name: "Claude", exact: true }).click();
       await page.getByRole("button", { name: "Custom", exact: true }).click();
