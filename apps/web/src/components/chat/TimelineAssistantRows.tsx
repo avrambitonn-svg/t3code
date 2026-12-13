@@ -15,11 +15,18 @@ import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useRightPanelStore } from "../../rightPanelStore";
-import { answerDraft } from "../../artifacts/artifacts";
+import { answerDraft, hasUnclosedCodeFence } from "../../artifacts/artifacts";
 import { useArtifactStore } from "../../artifacts/artifactStore";
-import { FileTextIcon, GitForkIcon, ListChecksIcon, ReplyIcon } from "lucide-react";
+import {
+  FileTextIcon,
+  GitForkIcon,
+  ListChecksIcon,
+  ReplyIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
@@ -55,6 +62,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   const speaker = useRunSpeaker(row.message.runId);
   const summaryText = stripRoomSummaryMark(messageText);
   const shownText = summaryText ?? messageText;
+  const incompleteCodeFence = !row.message.streaming && hasUnclosedCodeFence(shownText);
 
   return (
     <>
@@ -117,6 +125,17 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             />
           </AssistantCitationSource>
         </div>
+        {incompleteCodeFence ? (
+          <div className="mt-1.5 flex items-center gap-1.5">
+            <SharedTooltipTrigger
+              label={gt`Cut off before closing the code block`}
+              render={<Badge variant="warning" size="sm" data-incomplete-code-fence />}
+            >
+              <TriangleAlertIcon />
+              <T context="badge for a message cut off inside a code block">Incomplete</T>
+            </SharedTooltipTrigger>
+          </div>
+        ) : null}
         {!row.showAssistantMeta &&
         !row.assistantMetaBelow &&
         row.projectedItem?.item.status === "interrupted" ? (

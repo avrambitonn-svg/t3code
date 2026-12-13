@@ -5,7 +5,9 @@ import {
   artifactFileName,
   artifactFromFence,
   extractArtifacts,
+  hasUnclosedCodeFence,
   resolveWorkingArtifact,
+  unclosedCodeFence,
   withDraft,
   workingArtifactRef,
 } from "./artifacts";
@@ -59,5 +61,20 @@ describe("working versions", () => {
     const artifacts = extractArtifacts([reply], answer);
     expect(artifacts.map((artifact) => artifact.key)).toEqual(["markdown:notes", "answer:notes"]);
     expect(resolveWorkingArtifact([reply], workingArtifactRef(answer)!)).toEqual(answer);
+  });
+});
+
+describe("unclosed code fences", () => {
+  it("detects messages cut off mid-code block and ignores closed or inline fences", () => {
+    expect(hasUnclosedCodeFence("Intro\n```html\n<div>cut off")).toBe(true);
+    expect(unclosedCodeFence('Intro\n~~~html title="Picker"\n<div>cut off')).toEqual({
+      language: "html",
+      title: "Picker",
+      fenceStart: 6,
+    });
+    expect(hasUnclosedCodeFence("Intro\n```html\n<div>done</div>\n```")).toBe(false);
+    expect(hasUnclosedCodeFence("Inline ```code``` stays prose")).toBe(false);
+    expect(hasUnclosedCodeFence("````md\n```html\n<div>nested</div>\n```\nstill open")).toBe(true);
+    expect(hasUnclosedCodeFence("````md\n```html\n<div>nested</div>\n```\n````")).toBe(false);
   });
 });

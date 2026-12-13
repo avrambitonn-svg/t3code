@@ -281,6 +281,60 @@ export function withDraft(
   return { artifacts: [...artifacts, alone], artifact: alone, version: 0 };
 }
 
+export interface UnclosedCodeFence {
+  readonly language: string;
+  readonly title: string | null;
+  readonly fenceStart: number;
+}
+
+/** Returns the trailing unclosed fenced code block when a message was cut off mid-code. */
+export function unclosedCodeFence(text: string): UnclosedCodeFence | null {
+  if (!text.includes("```") && !text.includes("~~~")) return null;
+  const normalized = text.replace(/\r\n/g, "\n");
+  let open: {
+    readonly marker: "`" | "~";
+    readonly length: number;
+    readonly language: string;
+    readonly title: string | null;
+    readonly fenceStart: number;
+  } | null = null;
+  let offset = 0;
+  for (const line of normalized.split("\n")) {
+    if (open === null) {
+      const match = /^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$/.exec(line);
+      if (match) {
+        const markerRun = match[1]!;
+        const info = match[2] ?? "";
+        const marker = markerRun[0] as "`" | "~";
+        // CommonMark: a backtick fence info string cannot contain backticks.
+        if (marker === "`" && info.includes("`")) {
+          offset += line.length + 1;
+          continue;
+        }
+        const language = info.trim().split(/[\s{:]/)[0] ?? "";
+        open = {
+          marker,
+          length: markerRun.length,
+          language,
+          title: titleFromInfo(info),
+          fenceStart: offset,
+        };
+      }
+    } else {
+      const close = /^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+      if (close && close[1]![0] === open.marker && close[1]!.length >= open.length) {
+        open = null;
+      }
+    }
+    offset += line.length + 1;
+  }
+  return open ? { language: open.language, title: open.title, fenceStart: open.fenceStart } : null;
+}
+
+export function hasUnclosedCodeFence(text: string): boolean {
+  return unclosedCodeFence(text) !== null;
+}
+
 export function artifactFileName(artifact: Pick<Artifact, "kind" | "title">, language: string) {
   const base =
     artifact.title

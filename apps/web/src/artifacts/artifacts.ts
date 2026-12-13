@@ -9,8 +9,10 @@ import {
   artifactFromFence as sharedArtifactFromFence,
   artifactKey,
   extractArtifacts as sharedExtractArtifacts,
+  hasUnclosedCodeFence,
   matchesWorkingArtifact,
   resolveWorkingArtifact as sharedResolveWorkingArtifact,
+  unclosedCodeFence,
   withDraft,
   workingArtifactRef,
   type Artifact,
@@ -20,6 +22,7 @@ import {
   type ArtifactOrigin,
   type ArtifactTitleFallbacks,
   type ArtifactVersion,
+  type UnclosedCodeFence,
 } from "@t3tools/shared/artifacts";
 import { msg } from "gt-react";
 
@@ -29,7 +32,9 @@ export {
   answerDraft,
   artifactFileName,
   artifactKey,
+  hasUnclosedCodeFence,
   matchesWorkingArtifact,
+  unclosedCodeFence,
   withDraft,
   workingArtifactRef,
   type Artifact,
@@ -38,6 +43,7 @@ export {
   type ArtifactMessage,
   type ArtifactOrigin,
   type ArtifactVersion,
+  type UnclosedCodeFence,
 };
 
 function localizedTitleFallbacks(): ArtifactTitleFallbacks {
