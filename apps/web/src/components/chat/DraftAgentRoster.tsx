@@ -1,7 +1,6 @@
 import type { EnvironmentId, ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT } from "gt-react";
-import { CheckIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 
 import {
@@ -68,7 +67,9 @@ export function DraftAgentRoster({
     >
       <p className="mb-2.5 text-xs text-muted-foreground">
         {controls.multiple ? (
-          <T>Who is in this chat? Pick one agent, or several to answer together.</T>
+          <T>
+            Pick agents in speaking order. Selecting a highlighted agent removes all its models.
+          </T>
         ) : (
           <T>Who answers this chat?</T>
         )}
@@ -78,6 +79,10 @@ export function DraftAgentRoster({
         className="flex max-w-full flex-wrap items-stretch justify-center gap-2"
       >
         {entries.slice(0, 8).map((entry) => {
+          const positions = seated.flatMap((selection, index) =>
+            selection.instanceId === entry.instanceId ? [index + 1] : [],
+          );
+          const numbers = positions.join(", ");
           const seat = seated.find((selection) => selection.instanceId === entry.instanceId);
           const model = entry.models.find((candidate) => candidate.slug === seat?.model);
           const fallback = entry.models[0];
@@ -91,7 +96,14 @@ export function DraftAgentRoster({
                 data-seated={seat ? "" : undefined}
                 data-speaker-driver={entry.driverKind}
                 aria-pressed={seat !== undefined}
-                aria-label={gt`Agent ${{ name }}`}
+                disabled={
+                  controls.multiple && positions.length > 0 && positions.length === seated.length
+                }
+                aria-label={
+                  controls.multiple && seat
+                    ? gt`Agent ${{ name }}, speaking positions ${{ numbers }}`
+                    : gt`Agent ${{ name }}`
+                }
                 onClick={() => toggle(entry.instanceId, fallback.slug)}
                 style={
                   {
@@ -109,19 +121,21 @@ export function DraftAgentRoster({
                 <span className="flex min-w-0 flex-col leading-tight">
                   <span className="truncate text-sm font-semibold text-foreground">{name}</span>
                   <span className="truncate text-2xs text-muted-foreground tabular-nums">
-                    {model?.name ?? gt`${{ count: entry.models.length }} models`}
+                    {positions.length > 1
+                      ? gt`${{ count: positions.length }} models`
+                      : (model?.name ?? gt`${{ count: entry.models.length }} models`)}
                   </span>
                 </span>
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "ms-1 flex size-4 shrink-0 items-center justify-center rounded-full border",
+                    "ms-1 flex h-5 min-w-5 px-1 text-2xs tabular-nums shrink-0 items-center justify-center rounded-full border",
                     seat
                       ? "border-(--speaker-color) bg-(--speaker-color) text-background"
                       : "border-input",
                   )}
                 >
-                  {seat ? <CheckIcon className="size-3" strokeWidth={3} /> : null}
+                  {seat ? controls.multiple ? <bdi data-seat-positions>{numbers}</bdi> : "✓" : null}
                 </span>
               </button>
             </li>

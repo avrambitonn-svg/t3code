@@ -17317,7 +17317,12 @@
     [
       "count",
       "plural",
-      { "few": "sekundy", "many": "sekund", "one": "sekunda", "other": "sekundy" }
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
     ]
   ],
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",
@@ -25115,5 +25120,15 @@
   "66825eec862c9c1c": "Włącz tylko to, co chcesz wypróbować. Każdą z nich możesz później wyłączyć tutaj.",
   "454bb336dd9f898e": "Wróć",
   "0cba1f5dd57f69fe": "Rozumiem",
-  "7fb7ec3e37bcad13": "Nie udało się zapisać. Spróbuj ponownie."
+  "7fb7ec3e37bcad13": "Nie udało się zapisać. Spróbuj ponownie.",
+  "b99f3a26e79e21ee": ["Dyskusja · ", ["count"]],
+  "6a5a2483838232ed": ["Agent ", ["name"], ", kolejność wypowiedzi ", ["numbers"]],
+  "2b9ea91a0be3b407": "Dotyczy wszystkich pokoi",
+  "6af3b30604820829": "Modele",
+  "fc6dd56e74518530": "Uczestnicy",
+  "a42f6ff05d851fd6": "Wszyscy odpowiadają po kolei na tym czacie",
+  "0d7cb8990a8ceab9": "Zmiany zaczną obowiązywać od następnej wiadomości",
+  "976c13a64a87e642": "Wybierz agentów w kolejności wypowiedzi. Kliknięcie zaznaczonego agenta usuwa wszystkie jego modele.",
+  "d09725e8db555455": "Pojedynczo",
+  "c7ebac087dde81b9": "Dyskusja"
 }

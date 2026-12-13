@@ -309,8 +309,10 @@ export function ComposerModelPicker({
   const { instanceEntries, modelOptionsByInstance } = pickerProps;
 
   const [explicitDiscussion, setExplicitDiscussion] = useState(false);
-  const discussion =
-    multipleModelsEnabled && (explicitDiscussion || (multipleModelSelections?.length ?? 0) > 1);
+  // Draft cards can start a discussion without opening the picker.
+  const hasRoom = (multipleModelSelections?.length ?? 0) > 1;
+  if (hasRoom && !explicitDiscussion) setExplicitDiscussion(true);
+  const discussion = multipleModelsEnabled && (explicitDiscussion || hasRoom);
   const roster = multipleModelSelections ?? [selectedModelSelection];
   const applyRoster = (next: ReadonlyArray<ModelSelection>, keepDiscussion = true) => {
     const first = next[0];

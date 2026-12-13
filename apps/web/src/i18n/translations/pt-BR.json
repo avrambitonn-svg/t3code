@@ -16002,7 +16002,16 @@
   "e05df18a60c4310e": "Política compartilhada",
   "1a242d5421628927": "Controla se o trabalho em segundo plano pode rodar depois que um intervalo inscrito dispara.",
   "77fdf9a4e5c0285d": "Atualiza o status dos branches remotos em segundo plano.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalo de saúde dos provedores",
   "bae66b38e31db722": "Atualiza a disponibilidade, as versões e o estado de autenticação dos provedores. As atualizações do catálogo de modelos seguem as verificações de atualização dos provedores.",
   "4105164e21ea3baf": "Monitor de energia do host",
@@ -23474,5 +23483,15 @@
   "66825eec862c9c1c": "Ative apenas o que você quiser testar. Você pode desativar qualquer um deles aqui depois.",
   "454bb336dd9f898e": "Voltar",
   "0cba1f5dd57f69fe": "Entendi",
-  "7fb7ec3e37bcad13": "Não foi possível salvar. Tente novamente."
+  "7fb7ec3e37bcad13": "Não foi possível salvar. Tente novamente.",
+  "b99f3a26e79e21ee": ["Discussão · ", ["count"]],
+  "6a5a2483838232ed": ["Agente ", ["name"], ", turnos ", ["numbers"]],
+  "2b9ea91a0be3b407": "Vale para todas as salas",
+  "6af3b30604820829": "Modelos",
+  "fc6dd56e74518530": "Participantes",
+  "a42f6ff05d851fd6": "Todos respondem em ordem nesta conversa",
+  "0d7cb8990a8ceab9": "As alterações valem a partir da próxima mensagem",
+  "976c13a64a87e642": "Escolha os agentes na ordem de fala. Selecionar um agente destacado remove todos os modelos dele.",
+  "d09725e8db555455": "Individual",
+  "c7ebac087dde81b9": "Discussão"
 }

@@ -1,5 +1,6 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
+  ThreadId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
@@ -21,12 +22,15 @@ import {
   CLAUDE_PROVIDER,
   CODEX_PROVIDER,
   ENVIRONMENT_ID,
+  PROJECT_ID,
   dispatchedCommands,
   installFakeEnvironment,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
-import { render } from "../../test/render";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { act, render } from "../../test/render";
 
 // The socket is the only fake layer.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -201,3 +205,54 @@ it.each(["survivor", "reorder"] as const)(
     expect(sent().map((c) => c.threadId)).toEqual(expected.map(() => thread.id));
   },
 );
+
+it("keeps provider cards in sync with individual draft seats", async () => {
+  using _environment = installFakeEnvironment([], {
+    providers: [CODEX_PROVIDER, CLAUDE_PROVIDER],
+    requiredWorktreeBootstrap: true,
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  const draftId = DraftId.make("draft-roster");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId: ThreadId.make("thread-roster"),
+    });
+  await act(async () => {
+    await router.navigate({ to: "/draft/$draftId", params: { draftId } });
+  });
+  const codex = page.getByRole("button", { name: /Agent Codex/i });
+  const claude = page.getByRole("button", { name: /Agent Claude/i });
+  await expect.element(codex).toBeVisible();
+  const positions = () =>
+    Array.from(
+      document.querySelectorAll("[data-agent-roster-card] [data-seat-positions]"),
+      (node) => node.textContent,
+    );
+  await vi.waitFor(() => expect(positions()).toEqual(["1"]));
+  await claude.click();
+  await vi.waitFor(() => expect(positions()).toContain("2"));
+  const trigger = document.querySelector<HTMLButtonElement>("[data-chat-provider-model-picker]");
+  if (!trigger) throw new Error("Missing model picker");
+  await userEvent.click(trigger);
+  const search = page.getByPlaceholder("Search models...");
+  await userEvent.type(search, "GPT-5.5");
+  await page.getByRole("option", { name: /GPT-5.5/ }).click();
+  await vi.waitFor(() => expect(positions()).toContain("1, 3"));
+  await page.getByRole("button", { name: /Move GPT-5.5.*earlier/ }).click();
+  await vi.waitFor(() => expect(positions()).toContain("1, 2"));
+  await userEvent.keyboard("{Escape}");
+  await codex.click();
+  await vi.waitFor(() => expect(positions()).toEqual(["1"]));
+  await expect.element(claude).toBeDisabled();
+  await expect
+    .element(page.getByRole("button", { name: "Claude Opus 4.6", exact: true }))
+    .toBeVisible();
+});

@@ -4289,7 +4289,10 @@ export default function ChatView(props: ChatViewProps) {
                           activeProjectTitle={activeProject?.title ?? null}
                           roster={{
                             selections: multipleModelSelections,
-                            current: composerSelectedModelSelection ?? null,
+                            current:
+                              composerSelectedModelSelection ??
+                              draftModelResolution?.selection ??
+                              null,
                             multiple:
                               serverConfig?.environment.capabilities.requiredWorktreeBootstrap ===
                               true,
