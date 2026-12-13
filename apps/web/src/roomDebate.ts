@@ -17,7 +17,7 @@ import { environmentThreadDetails, threadEnvironment } from "./state/threads";
 type Projection = EnvironmentThreadStructure["projection"];
 type Run = Projection["runs"][number];
 
-const SETTLED_BADLY = new Set<Run["status"]>(["failed", "interrupted", "cancelled", "rolled_back"]);
+const STOPPED = new Set<Run["status"]>(["interrupted", "cancelled", "rolled_back"]);
 
 /** Threads whose next round is being queued right now. */
 const queuing = new Map<string, { stopped: boolean; done: Promise<void> }>();
@@ -66,6 +66,7 @@ function roundReachedConsensus(
   if (!live) return false;
   const lastRound = runs.slice(-debate.speakers.length);
   return lastRound.every((run) => {
+    if (run.status !== "completed") return false;
     const replies = live.projection.messages.filter(
       (message) => message.role === "assistant" && message.runId === run.id,
     );
@@ -157,7 +158,7 @@ export async function advanceRoomDebate(
   const ref = scopeThreadRef(debate.environmentId, debate.threadId);
   const runs = debateRuns(debate, structure.projection);
   if (runs.length === 0) return;
-  if (runs.some((run) => SETTLED_BADLY.has(run.status))) {
+  if (runs.some((run) => STOPPED.has(run.status))) {
     await stopRoomDebate(ref);
     return;
   }
@@ -173,10 +174,14 @@ export async function advanceRoomDebate(
     await stopRoomDebate(ref);
     return;
   }
-  const finished = runs.filter((run) => run.status === "completed").length;
+  // The server advances the queue on terminal run events, including failed starts.
+  // Sending another hand-off here would give the next speaker two turns.
+  const finished = runs.filter(
+    (run) => run.status === "completed" || run.status === "failed",
+  ).length;
   if (runs.length < expected || finished < runs.length) return;
   // A message the user sent in between takes the floor: the debate is over.
-  if (!debateEnabled || runs.length > expected) {
+  if (!debateEnabled || runs.length > expected || current.every((run) => run.status === "failed")) {
     useRoomStore.getState().endDebate(threadKey);
     return;
   }

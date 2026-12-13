@@ -1,3 +1,4 @@
+import { parseRoomTurn } from "./roomProtocol";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -282,6 +283,16 @@ export function QueuedRunsControl({
   };
 
   const collapsible = items.length > QUEUE_VISIBLE_ROWS;
+  const head = queued[0];
+  const resumeSpeaker =
+    head &&
+    workflow?.canSendNow &&
+    props.canOperateThread &&
+    !props.workspaceMissing &&
+    parseRoomTurn(head.text) !== null &&
+    projection?.runs.findLast((run) => run.status !== "queued")?.status === "failed"
+      ? head.run.id
+      : null;
   const visibleItems = collapsible && !showAll ? items.slice(0, QUEUE_VISIBLE_ROWS - 1) : items;
 
   const move = async (runId: RunId, beforeRunId: RunId | null, expand: boolean) => {
@@ -323,6 +334,18 @@ export function QueuedRunsControl({
           },
         )}`}
       </span>
+      {resumeSpeaker !== null ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="self-end"
+          disabled={busyRunId !== null || props.editingRunId === resumeSpeaker}
+          onClick={() => void sendQueuedMessage(resumeSpeaker)}
+        >
+          <T>Continue with the next speaker</T>
+        </Button>
+      ) : null}
       <ol className="flex flex-col items-end gap-3" id={queueListId}>
         {visibleItems.map((item, position) => {
           const previewText = isAttachmentOnlyBootstrapPrompt(item.text)

@@ -223,7 +223,14 @@ it.each(["survivor", "reorder"] as const)(
       { timeout: 5000 },
     );
     expect(sent()).toHaveLength(expected.length);
-    if (scenario === "reorder") expect(sent()[1]?.dispatchMode.type).toBe("queue_after_active");
+    if (scenario === "reorder") {
+      expect(sent()[1]?.dispatchMode.type).toBe("queue_after_active");
+      const key = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+      await vi.waitFor(() =>
+        expect(useRoomStore.getState().debates[key]?.speakers).toHaveLength(2),
+      );
+      useRoomStore.getState().endDebate(key);
+    }
     expect(sent().map((c) => c.threadId)).toEqual(expected.map(() => thread.id));
   },
 );
@@ -430,3 +437,59 @@ it.each(["started", "waiting"])(
     expect(sends()).toHaveLength(3);
   },
 );
+
+it("keeps the next speaker after a failure and resumes only that queued run if held", async () => {
+  const thread = roomThread("room-failure", ["running", "queued", "queued"]);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await renderRoom(thread);
+  await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+  using room = trackRoom(thread);
+  const failed = roomThread(thread.id, ["failed", "failed", "queued"]);
+  publishThread({
+    ...failed,
+    runs: failed.runs.map((run) => ({ ...run, queueHeld: run.status === "queued" })),
+  });
+  await page
+    .getByRole("button", { name: "Continue with the next speaker" })
+    .click({ timeout: 5000 });
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().filter((c) => c.type === "queued-run.start")).toMatchObject([
+      { runId: thread.runs[2]!.id },
+    ]),
+  );
+  publishThread(roomThread(thread.id, ["failed", "failed", "running"]));
+  await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+  expect(useRoomStore.getState().debates[room.key]).toBeDefined();
+  publishThread(roomThread(thread.id, ["failed", "failed", "completed"]));
+  await vi.waitFor(() => expect(useRoomStore.getState().debates[room.key]).toBeUndefined());
+  expect(
+    dispatchedCommands().filter(
+      (c) => c.type === "queued-run.cancel" || c.type === "message.dispatch",
+    ),
+  ).toEqual([]);
+});
+
+it("lets the server advance after a failure without cancelling or dispatching another turn", async () => {
+  const thread = roomThread("room-pass", ["running", "queued", "queued"]);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await renderRoom(thread);
+  await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+  using room = trackRoom(thread);
+  useRoomStore.getState().setDebateEnabled(true);
+  await expect.element(page.getByText("The room is debating")).toBeVisible();
+  publishThread(roomThread(thread.id, ["failed", "running", "queued"]));
+  await vi.waitFor(() =>
+    expect(document.querySelectorAll("[data-thread-queue] li[aria-posinset]")).toHaveLength(1),
+  );
+  expect(useRoomStore.getState().debates[room.key]).toBeDefined();
+  publishThread(roomThread(thread.id, ["failed", "completed", "completed"]));
+  await vi.waitFor(() => expect(useRoomStore.getState().debates[room.key]?.round).toBe(2), {
+    timeout: 5000,
+  });
+  expect(
+    dispatchedCommands().filter(
+      (c) => c.type === "queued-run.cancel" || c.type === "queued-run.start",
+    ),
+  ).toEqual([]);
+  expect(dispatchedCommands().filter((c) => c.type === "message.dispatch")).toHaveLength(3);
+});
