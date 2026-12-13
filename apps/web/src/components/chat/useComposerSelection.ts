@@ -134,7 +134,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const onProviderModelSelect = (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: { focusComposer?: boolean; modelOptions?: ModelSelection["options"] },
   ): boolean => {
     if (!activeThread) return false;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
@@ -192,7 +192,8 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       draft?.modelSelectionByProvider[shownInstanceId] ?? activeThread.modelSelection;
     if (
       !resolvedModel ||
-      (instanceId === shownInstanceId &&
+      (options?.modelOptions === undefined &&
+        instanceId === shownInstanceId &&
         shownSelection.instanceId === instanceId &&
         shownSelection.model === resolvedModel)
     ) {
@@ -205,18 +206,21 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       useComposerDraftStore.getState().stickyOptionsByModelByProvider[instanceId]?.[resolvedModel];
     const threadSelection = activeThread.modelSelection;
     // This pick replaces the stored options, so the thread's own model carries them over.
+    // A discussion seat that becomes the lone model brings its own options along.
     const pickOptions =
-      rememberedOptions !== undefined && rememberedOptions.length > 0
-        ? rememberedOptions
-        : threadSelection.instanceId === instanceId &&
-            entry !== undefined &&
-            isSameModel(
-              { providers: providerStatuses, selectedProvider: entry.driver, settings },
-              threadSelection,
-              { instanceId, model: resolvedModel },
-            )
-          ? threadSelection.options
-          : undefined;
+      options?.modelOptions !== undefined
+        ? options.modelOptions
+        : rememberedOptions !== undefined && rememberedOptions.length > 0
+          ? rememberedOptions
+          : threadSelection.instanceId === instanceId &&
+              entry !== undefined &&
+              isSameModel(
+                { providers: providerStatuses, selectedProvider: entry.driver, settings },
+                threadSelection,
+                { instanceId, model: resolvedModel },
+              )
+            ? threadSelection.options
+            : undefined;
     const nextModelSelection: ModelSelection =
       pickOptions !== undefined && pickOptions.length > 0
         ? { instanceId, model: resolvedModel, options: [...pickOptions] }

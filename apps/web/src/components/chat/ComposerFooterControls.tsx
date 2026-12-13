@@ -302,7 +302,7 @@ export function ComposerModelPicker({
   readonly onProviderModelSelect: (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: { focusComposer?: boolean; modelOptions?: ModelSelection["options"] },
   ) => boolean;
 }) {
   const gt = useGT();
@@ -331,7 +331,11 @@ export function ComposerModelPicker({
     // The send path treats any non-null singleton as a separate worktree request.
     if (multipleModelSelections !== null) {
       // A locked provider may reject the pick. Keep the original roster on rejection.
-      if (!onProviderModelSelect(first.instanceId, first.model, { focusComposer: false })) return;
+      const picked = onProviderModelSelect(first.instanceId, first.model, {
+        focusComposer: false,
+        modelOptions: first.options ?? [],
+      });
+      if (!picked) return;
       onMultipleModelSelectionsChange(null);
     }
     setExplicitDiscussion(keepDiscussion);
