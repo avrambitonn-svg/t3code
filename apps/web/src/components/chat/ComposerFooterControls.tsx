@@ -408,12 +408,23 @@ export function ComposerModelPicker({
                     setExplicitDiscussion(true);
                     if (!savedRoster) return;
                     const current = selectedModelSelection;
-                    const seated = savedRoster.some(
+                    // Single's model takes its own seat, or its agent's, so no agent sits twice.
+                    const exact = savedRoster.findIndex(
                       (seat) =>
                         seat.instanceId === current.instanceId && seat.model === current.model,
                     );
+                    const seat =
+                      exact === -1
+                        ? savedRoster.findIndex((seat) => seat.instanceId === current.instanceId)
+                        : exact;
                     setSavedRoster(null);
-                    applyRoster(seated ? savedRoster : [current, ...savedRoster]);
+                    applyRoster(
+                      seat === -1
+                        ? [current, ...savedRoster]
+                        : savedRoster.map((candidate, index) =>
+                            index === seat ? current : candidate,
+                          ),
+                    );
                   }}
                   className="rounded-md px-2 py-1 hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary"
                 >
