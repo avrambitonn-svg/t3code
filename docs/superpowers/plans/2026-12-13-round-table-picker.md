@@ -318,3 +318,9 @@ git diff --cached --check && git commit -m "feat(web): show ordered seats on int
 Keep the first release independently usable. Separate planning is needed for per-environment and per-thread persistence, migration from global settings, live speaker status from actual queue events, moving comparison into the header, and individual effort editing. Until then, retain the existing stop and comparison actions and check composer height with those actions in the same state. Do not infer speaker completion from timers. Future parallel execution requires an explicit destination choice and Git eligibility checks before creating any worktrees.
 
 One implementer owns edits. Reviewers check the same commit for selection and dispatch integrity, then keyboard, touch and Hebrew layout. Block release on lost seats, duplicate sends, wrong destination or inaccessible controls.
+
+### Note for a future release — room role templates
+
+Let users choose Discussion, Development, Research or Custom in room settings and see each participant’s role before sending. Discussion keeps the existing proposer, critic and judge roles. Custom lets users assign their own instructions to each participant.
+
+In Development, designate one implementer (for example, GPT) and reviewers (Claude and Gemini). Only the implementer edits files and commits. After each commit, pause for both reviewers to inspect the same revision. The implementer addresses findings before starting the next step. Make clear whether the app enforces read-only access and review pauses or simply asks agents to follow these rules.
