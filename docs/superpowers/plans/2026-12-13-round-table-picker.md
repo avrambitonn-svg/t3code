@@ -24,6 +24,15 @@ All component paths below are relative to `apps/web/src/components/`. Run shell 
 - `apps/web/src/i18n/translations/en.json` and `he.json` carry localized labels using the project's extraction conventions.
 - Read `chat/useComposerSend.ts` around 792 and 1758 as the contract. Two or more selections queue on one thread. Never pass a singleton array to this sender. Leave the queue, debate snapshot, settings scope and stop behavior unchanged.
 
+## UX decisions for review
+
+Ship two modes. Shift adds a second model and enters Discussion. The fork already queues multiple models on one thread. Keep upstream parallel worktree dispatch out of this change and preserve its code for a separately scoped future option. No new worktrees from a discussion. Explain this in the picker with localized text "Everyone replies in order in this chat". Hide the mode switch when multiple models are unavailable.
+
+The only editor is the existing right picker. The closed trigger uses one line, with the discussion icon and seat count even at one, full ordered names in its accessible description and tooltip. Preserve the current accessible model name for one seat. The open picker shows a fixed mode row and replaces the solo effort column with Participants or Settings. A single seat answers alone. Switching to Single keeps the first seat. Disable removal of the last seat. Preserve options on retained selections, including two models from the same provider. No automatic turn or dispatch on edits.
+
+- `ChatView.tsx`, `chat/DraftHeroHeadline.tsx` and `chat/DraftAgentRoster.tsx` show a read-only draft summary derived from the same selections.
+- Create `chat/RoomPanel.tsx` for the two views inside the existing docked column. Use the existing scroll boundary and keyboard focus rules described below.
+
 ## Task 1 — Make discussion mode explicit
 
 - [ ] **1. Add a failing browser case.** In the test file above duplicate the first test's setup through the Answer 2 assertion inside a new test named `keeps discussion active through a single survivor`. Keep both resource disposals inside the test. Append this body.
@@ -87,7 +96,7 @@ const leaveDiscussion = () => {
 };
 ```
 
-- [ ] **5. Render the mode controls.** Add `roomControls?: ReactNode` to ProviderModelPicker props with a type import. Render `{props.roomControls}` immediately inside PopoverPopup before the effortColumn conditional. In ComposerModelPicker, import T from gt-react and pass this prop alongside pickerProps. Keep count outside the button's accessible name.
+- [ ] **5. Render the mode controls.** Add `roomControls?: ReactNode` to ProviderModelPicker props with a type import. Render `{props.roomControls}` as the first shrink-0 child of the docked flex column inside DockedPickerContext, before the fixed-height body. The composer always passes effortColumn. Leave undocked callers unchanged. In ComposerModelPicker, import T from gt-react and pass this prop alongside pickerProps. Keep count outside the button's accessible name.
 
 ```tsx
 roomControls={multipleModelsEnabled ? (
@@ -105,10 +114,10 @@ roomControls={multipleModelsEnabled ? (
 ) : undefined}
 ```
 
-- [ ] **6. Route ordinary selection.** In the enabled spread replace the selectedModels conditional with `...(discussion ? { selectedModels: roster } : {})`. Keep onToggleModel for Shift in solo. In ModelPickerContent change the branch inside handleModelSelect to the following, after disabled and resolution checks. Confirm other callers of selectedModels intend additive behavior with `rg 'selectedModels=' apps/web/src`. If another caller needs exclusive selection, pass a dedicated boolean from ComposerModelPicker through ProviderModelPicker in place of the selectedModels check.
+- [ ] **6. Route ordinary selection.** In the enabled spread replace the selectedModels conditional with `...(discussion ? { selectedModels: roster } : {})`. Keep onToggleModel for Shift in solo. In ModelPickerContent change the branch inside handleModelSelect to the following, after disabled and resolution checks. Declare `additiveSelection?: boolean` on ProviderModelPicker and ModelPickerContent. Forward `additiveSelection={discussion}` from ComposerModelPicker and `additiveSelection={props.additiveSelection === true}` to ModelPickerContent.
 
 ```tsx
-if ((additive || props.selectedModels !== undefined) && onToggleModel) {
+if ((additive || props.additiveSelection) && onToggleModel) {
   onToggleModel(instanceId, resolvedModel);
 } else {
   onInstanceModelChange(instanceId, resolvedModel);
@@ -129,8 +138,10 @@ git diff --cached --check && git commit -m "fix(web): keep discussion selection 
 
 ```tsx
 expect(document.querySelector("[data-room-control]")).toBeNull();
-await page.getByText("Speaking order", { exact: true }).click();
-expect(document.querySelector("[data-room-controls] [data-round-table-order]")).toBeTruthy();
+await expect
+  .element(page.getByRole("button", { name: "Participants", exact: true }))
+  .toHaveAttribute("aria-pressed", "true");
+expect(document.querySelector("[data-room-panel] [data-round-table-order]")).toBeTruthy();
 await page.getByRole("button", { name: /Remove Claude.*from the round table/ }).click();
 await vi.waitFor(() => expect(count()).toBe("1"));
 await userEvent.keyboard("{Escape}");
@@ -144,7 +155,7 @@ await vi.waitFor(() => expect(sends()).toHaveLength(1));
 expect(sends()[0]?.modelSelection?.instanceId).toBe(CODEX_PROVIDER.instanceId);
 ```
 
-- [ ] **2. Run** `run_room_tests`. Expect a failure on the old left trigger or missing disclosure.
+- [ ] **2. Run** `run_room_tests`. Expect a failure on the old left trigger or missing Participants view.
 
 - [ ] **3. Extract RoomSettings.** In RoomControl.tsx replace RoomControl with a parameterless exported function named `RoomSettings` using the existing useGT and ten store selectors from lines 48–58 and returning the settings div at lines 186–257 verbatim. Delete the duplicate provider list, trigger and popover imports. Preserve RoomDebateBanner. In ChatComposer remove the two conditional blocks containing RoomControl and RoundTableOrderStrip and their imports. Retain RoomCompareButton and RoomDebateBanner.
 
@@ -157,40 +168,69 @@ const remove = (index: number) => {
 };
 ```
 
-- [ ] **5. Insert disclosures.** Import RoomSettings and RoundTableOrderStrip in ComposerFooterControls. Place this after the mode row inside the fieldset. Add `[data-room-controls]` to shouldAllowOverlayScroll in ProviderModelPicker. Give the fieldset `max-h-[35dvh] overflow-y-auto overscroll-contain`. Wrap the popup contents in a flex column capped at `max-h-(--available-height)` when roomControls exists, allowing the picker body to shrink via min-h-0. Retain initialFocus, the effort column and search navigation.
+- [ ] **5a. Build RoomPanel.** Import useState, T, RoomSettings, RoundTableOrderStrip and ComponentProps. Use ordinary pressed buttons, with native Tab navigation. Reset to Participants on popup mount. Keep the pane mounted when the filter or roster changes.
 
 ```tsx
-{
-  discussion && (
-    <>
-      {roster.length > 1 && (
-        <details>
-          <summary className="cursor-pointer py-1">
-            <T>Speaking order</T>
-          </summary>
-          <RoundTableOrderStrip
-            selections={roster}
-            providerInstanceEntries={instanceEntries}
-            onChange={applyRoster}
-          />
-        </details>
-      )}
-      <details>
-        <summary className="cursor-pointer py-1">
-          <T>Discussion settings</T>
-        </summary>
-        <RoomSettings />
-      </details>
-    </>
+export function RoomPanel(props: ComponentProps<typeof RoundTableOrderStrip>) {
+  const [settings, setSettings] = useState(false);
+  return (
+    <div data-room-panel className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 gap-1 p-1 text-xs">
+        <button
+          type="button"
+          className="rounded p-1 aria-pressed:bg-background"
+          aria-pressed={!settings}
+          onClick={() => setSettings(false)}
+        >
+          <T>Participants</T>
+        </button>
+        <button
+          type="button"
+          className="rounded p-1 aria-pressed:bg-background"
+          aria-pressed={settings}
+          onClick={() => setSettings(true)}
+        >
+          <T>Settings</T>
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1">
+        {settings ? <RoomSettings /> : <RoundTableOrderStrip {...props} />}
+      </div>
+    </div>
   );
 }
 ```
 
-- [ ] **6. Localize and verify.** Run `(cd apps/web && vp run i18n:generate)` and inspect the diff for generated keys. Match the corresponding English keys in he.json to יחיד, דיון משותף, סדר הדיבור and הגדרות הדיון. Reuse existing keys where present. Exclude unrelated catalog churn. Run `run_room_tests` and expect all cases green.
+- [ ] **5b. Swap the column.** Destructure effortColumn, triggerSuffix and triggerDetail from ComposerModelPicker props before spreading pickerProps. Pass the following to ProviderModelPicker. Keep its permissions footer. Hide stale effort in the tooltip and accessible label too. In discussion replace the visible trigger text with a localized count and retain allModelNames for accessibility. Do not change the trigger's height.
+
+```tsx
+effortColumn={discussion ? (
+  <RoomPanel selections={roster} providerInstanceEntries={instanceEntries}
+    onChange={applyRoster} />
+) : effortColumn}
+{...(discussion ? {} : { triggerSuffix, triggerDetail: triggerDetail ?? null })}
+```
+
+- [ ] **5c. Protect keyboard access.** In ProviderModelPicker focusEffort, handle the room before querying effort levels. Leave the permissions shortcut intact. Suppress the column ArrowLeft override inside settings inputs and switches so they retain native controls. Keep the existing data-model-picker-effort container for wheel and touch handling. When a row disappears move focus to the adjacent row or Participants. Show localized role labels only when enabled with two or more seats, deriving them from `roomRoleForSeat(index, selections.length)` in `chat/roomProtocol.ts` after every move.
+
+```tsx
+const activeView = column?.querySelector<HTMLButtonElement>(
+  "[data-room-panel] button[aria-pressed='true']",
+);
+if (activeView) {
+  activeView.focus({ preventScroll: true });
+  return true;
+}
+```
+
+- [ ] **5d. Bound the popup.** Use the existing desktop body height for both modes, keeping the mode row and footer fixed while the body shrinks. Below sm use the existing stacked layout, with min-h-0 and independently scrollable list and panel. Test at 360×640 and 640×360 with keyboard visible. For short viewports below sm with less than 280px of body space use one pane at a time with a Models / Room switch, preserving search and restoring focus. Keep the first pane on Models by default. Verify mode changes never expand the composer or obscure Send after closing.
+
+- [ ] **6. Localize and verify.** Run `(cd apps/web && vp run i18n:generate)` and inspect the diff for generated keys. Match the corresponding English keys in he.json to יחיד, דיון משותף, משתתפים and הגדרות. Include role labels, count and the same-chat hint. Reuse existing keys where present. Exclude unrelated catalog churn. Run `run_room_tests` and expect all cases green.
 
 - [ ] **7. Commit only reviewed hunks.**
 
 ```sh
+git add -- "$components/chat/RoomPanel.tsx"
 git add -p -- "$components/ChatView.handoffCompaction.browser.test.tsx" "$components"/chat/{ChatComposer,ComposerFooterControls,RoomControl,RoundTableOrderStrip,ProviderModelPicker}.tsx apps/web/src/i18n/translations/{en,he}.json
 git diff --cached --check && git commit -m "feat(web): move discussion order and settings into the model picker"
 ```
@@ -200,7 +240,9 @@ git diff --cached --check && git commit -m "feat(web): move discussion order and
 - [ ] **1. Add a dispatch regression.** Use the two-person setup from Task 2. Leave debate disabled in the fixture. Start with Claude first. Initially omit the move click below to prove the expectation catches the reverse order.
 
 ```tsx
-await page.getByText("Speaking order", { exact: true }).click();
+await expect
+  .element(page.getByRole("button", { name: "Participants", exact: true }))
+  .toHaveAttribute("aria-pressed", "true");
 await page.getByRole("button", { name: /Move GPT-5.4.*earlier/ }).click();
 await userEvent.keyboard("{Escape}");
 await vi.waitFor(() => expect(document.querySelector("[data-round-table-order]")).toBeNull());
@@ -219,7 +261,7 @@ expect(sent().map((c) => c.modelSelection?.instanceId)).toEqual([
 
 - [ ] **2. Run** `run_room_tests` **without the move**, expect Claude first. Restore the move click and rerun. Expect Codex first and Claude second in the same thread. Check the second command's queue mode against the dispatch contract. Keep the expected order fixed if a callback loses the move.
 
-- [ ] **3. Check compactness and input behavior.** In English and Hebrew, at 360 px and desktop width, verify a closed room with four people uses the same footer height as solo and has exactly one model trigger. Open both disclosures on a short viewport. Scroll to the last seat by touch and wheel, move up and down in RTL, and confirm focus stays inside the popup until Escape. Verify search across providers, two instances with the same slug, alias matching, disabled models and a Shift shortcut. Single keeps the first speaker. A new target starts solo, and reopening an existing multi-person thread restores its order.
+- [ ] **3. Check compactness and input behavior.** In English and Hebrew, at 360 px and desktop width, verify a closed room with four people uses the same footer height as solo and has exactly one model trigger. Switch between Participants and Settings on a short viewport. Check that the search result remains selected, the footer stays reachable and the solo effort value returns only in Single. Scroll to the last seat by touch and wheel, move up and down in RTL, and confirm focus stays inside the popup until Escape. Verify search across providers, two instances with the same slug, alias matching, disabled models and a Shift shortcut. Single keeps the first speaker. A new target starts solo, and a supplied existing roster displays in its stored order.
 
 - [ ] **4. Check settings.** Toggle roles, comparison, debate, round limit and summary, close and reopen the picker, and confirm the existing values survive. Confirm Stop remains visible during an active debate. Editing the next roster must leave the running debate snapshot intact. Reset fixture settings after each case.
 
@@ -229,3 +271,53 @@ expect(sent().map((c) => c.modelSelection?.instanceId)).toEqual([
 git add -p -- "$components/ChatView.handoffCompaction.browser.test.tsx"
 git diff --cached --check && git commit -m "test(web): verify reordered speakers dispatch on one thread"
 ```
+
+## Task 4 — Keep the new-chat preview consistent
+
+- [ ] **1. Write a failing test** in `chat/DraftAgentRoster.browser.test.tsx`. Use the same render helper and Vitest imports as the composer browser case. Import DraftAgentRoster from its sibling module. Exercise two models from one provider, a case the current instance-based filter groups together.
+
+```tsx
+it("previews individual seats in order without a second editor", async () => {
+  await using _app = await render(<DraftAgentRoster labels={["GPT-5.5", "GPT-5.4", "Claude"]} />, {
+    router: false,
+  });
+  const rows = document.querySelectorAll("[data-agent-roster] li");
+  expect(Array.from(rows, (row) => row.textContent)).toEqual(["GPT-5.5", "GPT-5.4", "Claude"]);
+  expect(document.querySelector("[data-agent-roster] button")).toBeNull();
+});
+```
+
+- [ ] **2. Run** `(cd apps/web && vp test run --maxWorkers=1 src/components/chat/DraftAgentRoster.browser.test.tsx)`. Expect failure because the current component requires provider controls.
+
+- [ ] **3. Make the preview read-only.** Replace the interactive list in DraftAgentRoster with the following component. Replace DraftAgentRosterControls in DraftHeroHeadline with `roster?: readonly ModelSelection[]` and resolve ordered labels with roundTableSpeakerLabel using useProviderEntries in a child mounted only when rosterEnvironmentId exists. In ChatView pass `roster={multipleModelSelections ?? []}`. Remove unused imports and callbacks only from the preview. Keep the existing composer callbacks. Hide the preview when fewer than two seats exist.
+
+```tsx
+export function DraftAgentRoster({ labels }: { labels: readonly string[] }) {
+  if (labels.length < 2) return null;
+  return (
+    <ol data-agent-roster className="flex max-w-full gap-2 overflow-hidden text-xs">
+      {labels.map((label, index) => (
+        <li className="truncate" key={index} title={label}>
+          <bdi>{label}</bdi>
+        </li>
+      ))}
+    </ol>
+  );
+}
+```
+
+- [ ] **4. Repeat the draft test and run** `run_room_tests`. Expect green. In a new draft select two models from one provider, reorder, remove the first and send. Verify the preview follows each edit, the survivor keeps its options, and no extra conversation is created. In a draft without multi-model support verify solo selection still works.
+
+- [ ] **5. Review and commit.**
+
+```sh
+git add -- "$components/chat/DraftAgentRoster.browser.test.tsx"
+git add -p -- "$components/ChatView.tsx" "$components"/chat/{DraftAgentRoster,DraftHeroHeadline}.tsx
+git diff --cached --check && git commit -m "fix(web): derive the draft preview from ordered discussion seats"
+```
+
+## Follow-up scope
+
+Keep the first release independently usable. Separate planning is needed for per-environment and per-thread persistence, migration from global settings, live speaker status from actual queue events, moving comparison into the header, and individual effort editing. Until then, retain the existing stop and comparison actions and check composer height with those actions in the same state. Do not infer speaker completion from timers. Future parallel execution requires an explicit destination choice and Git eligibility checks before creating any worktrees.
+
+One implementer owns edits. Reviewers check the same commit for selection and dispatch integrity, then keyboard, touch and Hebrew layout. Block release on lost seats, duplicate sends, wrong destination or inaccessible controls.
