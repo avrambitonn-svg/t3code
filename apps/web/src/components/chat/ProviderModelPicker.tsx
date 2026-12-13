@@ -217,15 +217,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   const focusEffort = (rows: "levels" | "any") => {
     const column = popupRef.current?.querySelector("[data-model-picker-effort]");
-    // Land on the first seat, where arrows already move and open seats; else the open tab.
-    const activeView =
-      column?.querySelector<HTMLElement>("[data-room-panel] [data-room-seat]") ??
-      column?.querySelector<HTMLButtonElement>("[data-room-panel] button[aria-pressed=true]");
-    if (activeView) {
-      if (split) setShowRoom(true);
-      window.requestAnimationFrame(() => activeView.focus({ preventScroll: true }));
-      return true;
-    }
     const level =
       column?.querySelector<HTMLElement>(
         '[data-effort-level][aria-checked="true"]:not(:disabled)',
@@ -236,6 +227,18 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       (rows === "any"
         ? column?.querySelector<HTMLElement>("[data-effort-row]:not(:disabled)")
         : null);
+    const room = column?.querySelector("[data-room-panel]");
+    if (room) {
+      const target =
+        room.querySelector<HTMLElement>("[data-room-seat]") ??
+        row ??
+        room.querySelector<HTMLElement>("[data-room-seat-back]") ??
+        room.querySelector<HTMLButtonElement>("button[aria-pressed=true]");
+      if (!target) return false;
+      if (split) setShowRoom(true);
+      window.requestAnimationFrame(() => target.focus({ preventScroll: true }));
+      return true;
+    }
     row?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: "nearest" });
     return row != null;
