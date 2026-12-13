@@ -482,6 +482,12 @@ export const layer: Layer.Layer<
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const deliveredWorkingArtifacts = new Map<string, string>();
+    const clearDeliveredWorkingArtifacts = (threadId: ThreadId) => {
+      const prefix = `${threadId}:`;
+      for (const key of deliveredWorkingArtifacts.keys()) {
+        if (key.startsWith(prefix)) deliveredWorkingArtifacts.delete(key);
+      }
+    };
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -907,6 +913,9 @@ export const layer: Layer.Layer<
           Effect.tap((outcome) =>
             Effect.sync(() => {
               committed = outcome === "switched" || outcome === "settled";
+              if (committed) {
+                clearDeliveredWorkingArtifacts(run.threadId);
+              }
             }),
           ),
           Effect.uninterruptible,
@@ -3028,26 +3037,46 @@ export const layer: Layer.Layer<
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
           const workingRef = projection.thread.workingArtifact ?? null;
+          const shouldLoadWorkingArtifact =
+            !compact && !slashCommand && !turnInput.resume && workingRef !== null;
+          const compactionWatermark = !shouldLoadWorkingArtifact
+            ? null
+            : yield* projectionStore
+                .getThreadRecords(projection.thread.id, ["turnItems"], {
+                  turnItemTypes: ["compaction"],
+                  turnItemStatuses: ["completed"],
+                })
+                .pipe(
+                  Effect.map((records) => {
+                    const relevant = records.turnItems.filter(
+                      (item) =>
+                        item.providerThreadId === targetThread.id || item.providerThreadId === null,
+                    );
+                    return `${relevant.length}:${relevant.at(-1)?.id ?? ""}`;
+                  }),
+                  Effect.catchCause(() => Effect.succeed(null)),
+                );
           const workingDeliveryKey =
-            workingRef === null ? null : workingArtifactDeliveryKey(workingRef);
+            !shouldLoadWorkingArtifact || compactionWatermark === null
+              ? null
+              : `${workingArtifactDeliveryKey(workingRef)}:${compactionWatermark}`;
           const sessionWorkingKey = `${projection.thread.id}:${targetThread.nativeThreadRef?.nativeId ?? targetThread.id}`;
           const includeWorkingCode =
-            workingDeliveryKey !== null &&
+            workingDeliveryKey === null ||
             deliveredWorkingArtifacts.get(sessionWorkingKey) !== workingDeliveryKey;
-          const workingArtifactContext =
-            compact || slashCommand || turnInput.resume || workingRef === null
-              ? ""
-              : yield* formatWorkingArtifactContext(projectionStore, projection.thread, {
-                  includeCode: includeWorkingCode,
-                }).pipe(
-                  Effect.catchCause((cause) =>
-                    Effect.logWarning("Failed to load pinned working artifact context", {
-                      threadId: projection.thread.id,
-                      runId: run.id,
-                      cause,
-                    }).pipe(Effect.as("")),
-                  ),
-                );
+          const workingArtifactContext = !shouldLoadWorkingArtifact
+            ? ""
+            : yield* formatWorkingArtifactContext(projectionStore, projection.thread, {
+                includeCode: includeWorkingCode,
+              }).pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Failed to load pinned working artifact context", {
+                    threadId: projection.thread.id,
+                    runId: run.id,
+                    cause,
+                  }).pipe(Effect.as("")),
+                ),
+              );
           const context = [delivery.context, sideChatContext, workingArtifactContext, restartNote]
             .filter((part) => part !== "")
             .join("\n\n");
@@ -3110,7 +3139,9 @@ export const layer: Layer.Layer<
               if (promptDroppedOnTerminal) return;
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = targetThread.nativeThreadRef?.nativeId;
-              if (workingDeliveryKey !== null && workingArtifactContext !== "") {
+              if (compact) {
+                clearDeliveredWorkingArtifacts(projection.thread.id);
+              } else if (workingDeliveryKey !== null && workingArtifactContext !== "") {
                 const acceptedSessionKey = `${projection.thread.id}:${nativeThreadId ?? targetThread.id}`;
                 deliveredWorkingArtifacts.delete(acceptedSessionKey);
                 deliveredWorkingArtifacts.set(acceptedSessionKey, workingDeliveryKey);
