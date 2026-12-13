@@ -2,6 +2,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { answeredSeats, planRound } from "../../roomPlan";
 import { useQuietThreadProjection } from "../../state/entities";
 import { useRoomStore } from "../../roomStore";
+import { UserRoundIcon, UsersRoundIcon } from "lucide-react";
 import { RoomPanel } from "./RoomPanel";
 import type {
   ScopedThreadRef,
@@ -448,7 +449,7 @@ export function ComposerModelPicker({
               <fieldset
                 disabled={pickerProps.disabled}
                 data-room-controls
-                className="flex shrink-0 items-center gap-1 p-1.5 text-xs"
+                className="flex min-w-0 items-center gap-1 rounded-xl bg-foreground/5 p-1"
               >
                 <button
                   type="button"
@@ -456,8 +457,9 @@ export function ComposerModelPicker({
                   onClick={() => {
                     if (discussion) applyRoster(roster.slice(0, 1), order, false);
                   }}
-                  className="rounded-md px-2 py-1 hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                  data-picker-mode
                 >
+                  <UserRoundIcon aria-hidden className="size-4" />
                   <T>Single</T>
                 </button>
                 <button
@@ -477,15 +479,20 @@ export function ComposerModelPicker({
                     }
                     setExplicitDiscussion(true);
                   }}
-                  className="rounded-md px-2 py-1 hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                  data-picker-mode
                 >
+                  <UsersRoundIcon aria-hidden className="size-4" />
                   <T>Discussion</T>
+                  {discussion && (
+                    <span
+                      aria-hidden
+                      data-room-count
+                      className="grid size-5 place-items-center rounded-md bg-foreground/10 text-xs tabular-nums"
+                    >
+                      {roster.length}
+                    </span>
+                  )}
                 </button>
-                {discussion && (
-                  <output data-room-count className="rounded bg-muted px-1.5 tabular-nums">
-                    {roster.length}
-                  </output>
-                )}
               </fieldset>
             ),
           }

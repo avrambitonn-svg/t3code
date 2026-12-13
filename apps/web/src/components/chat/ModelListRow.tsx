@@ -44,6 +44,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
 
   const row = (
     <ComboboxItem
+      data-picked={props.isSelected || undefined}
       hideIndicator
       selectedFill={false}
       index={props.index}

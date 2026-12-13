@@ -1,0 +1,310 @@
+/* The picker sits above its trigger. Changing its outer height moves every
+   click target, so only the contents of each pane scroll. */
+[data-room-picker] {
+  --pick-ink: var(--foreground);
+  --pick-tint: color-mix(in srgb, var(--pick-ink) 10%, transparent);
+  --pick-blue: #155ca0;
+  --pick-soft: color-mix(in srgb, var(--pick-blue) 12%, transparent);
+  width: min(37rem, calc(100vw - 1.5rem), var(--available-width));
+  height: min(35.5rem, 80dvh, var(--available-height));
+  color: var(--pick-ink);
+  background: var(--popover);
+  isolation: isolate;
+
+  .dark & {
+    --pick-blue: #94d1ff;
+  }
+
+  & [data-picker-mode],
+  & [data-picker-section],
+  & [data-picker-start],
+  & [data-model-picker-sidebar] button,
+  & [data-round-table-order] button {
+    cursor: pointer;
+    transition:
+      background-color 150ms ease,
+      color 150ms ease,
+      border-color 150ms ease;
+  }
+  & button:disabled {
+    cursor: default;
+  }
+  & :is(button, select):focus-visible {
+    outline: 2px solid var(--pick-blue);
+    outline-offset: -2px;
+  }
+  & [data-picker-mode] {
+    display: inline-flex;
+    height: 2.125rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    border-radius: 0.5rem;
+    padding-inline: 0.85rem;
+    font-weight: 500;
+    font-size: 0.875rem;
+    white-space: nowrap;
+    color: var(--pick-ink);
+  }
+  & [data-picker-mode]:hover,
+  & [data-model-picker-sidebar] button:hover {
+    background: var(--pick-tint);
+  }
+  & [data-picker-mode][aria-pressed="true"] {
+    background: var(--pick-ink);
+    color: var(--background);
+    font-weight: 600;
+  }
+  & [data-room-count] {
+    background-color: color-mix(in srgb, currentColor 14%, transparent);
+  }
+  & [data-picker-section] {
+    min-height: 2.5rem;
+    border-bottom: 2px solid transparent;
+    padding-inline: 0.375rem;
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  & [data-picker-section]:hover {
+    color: var(--pick-ink);
+  }
+  & [data-picker-section][aria-pressed="true"] {
+    color: var(--pick-ink);
+    border-color: var(--pick-blue);
+  }
+  & [data-picker-body] {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+  & [data-picker-footer] {
+    flex: none;
+    min-height: 3rem;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  & [data-picker-footer] > * {
+    flex-shrink: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    & [data-room-scroll] {
+      scroll-behavior: smooth;
+    }
+  }
+  & [data-pause-for] {
+    scroll-margin-block: 0.5rem;
+  }
+  & [data-room-panel] {
+    min-width: 0;
+  }
+  & [data-room-seat] [data-picker-grip] {
+    cursor: grab;
+  }
+  & [data-room-seat] select {
+    color-scheme: light;
+  }
+  .dark & [data-room-seat] select {
+    color-scheme: dark;
+  }
+  & [data-room-controls] button {
+    font-weight: 600;
+    transition: none;
+  }
+  & [data-room-controls] button:last-child {
+    min-width: 9.5rem;
+  }
+  & [data-picker-start] {
+    min-width: 6rem;
+  }
+  & [data-picker-start],
+  & [data-room-settings] button[aria-pressed="true"],
+  & [data-round-table-order] button[aria-pressed="true"]:not(.rounded-full) {
+    color: var(--pick-blue);
+    border-color: color-mix(in srgb, var(--pick-blue) 32%, transparent);
+    background: var(--pick-soft);
+  }
+  & [data-picker-start]:hover,
+  & [data-picker-start][aria-pressed="true"] {
+    background: var(--pick-tint);
+  }
+  & [data-room-settings] > label {
+    padding-block: 1rem;
+  }
+  & [data-room-settings] > p {
+    padding-bottom: 0.75rem;
+  }
+  & [data-room-settings] .font-medium {
+    font-size: 0.875rem;
+    margin-bottom: 0.25rem;
+  }
+  & [data-room-settings] label:has([data-disabled]) {
+    opacity: 0.6;
+  }
+  & [data-slot="switch"][data-checked] {
+    background: var(--pick-blue);
+  }
+  & [data-slot="switch"] {
+    flex-shrink: 0;
+  }
+  & [data-slot="switch-thumb"] {
+    background: var(--background);
+  }
+  & [data-slot="switch"][data-unchecked] {
+    background: color-mix(in srgb, var(--pick-ink) 38%, transparent);
+  }
+
+  &[data-room-picker="room"] [data-model-picker-content] {
+    display: none;
+  }
+  &:not([data-room-picker="room"]) [data-picker-body] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  &[data-room-picker="single"] [data-picker-body] {
+    grid-template-columns: minmax(0, 1fr) 37%;
+  }
+  & [data-picker-body]:has([data-model-picker-sidebar]) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  &:not([data-room-picker="room"]) [data-model-picker-content] {
+    display: contents;
+  }
+  & [data-model-picker-sidebar] {
+    grid-column: 1 / -1;
+    width: 100%;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 0.45rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+    background: transparent;
+  }
+  & [data-model-picker-sidebar] > div:first-child {
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  & [data-provider-buttons] {
+    flex-direction: row;
+    align-items: center;
+    padding: 0;
+    width: max-content;
+  }
+  & [data-model-picker-provider] {
+    width: auto;
+  }
+  & [data-model-picker-sidebar] button {
+    display: flex;
+    gap: 0.4rem;
+    width: auto;
+    height: 2.125rem;
+    aspect-ratio: auto;
+    padding-inline: 0.625rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    border-radius: 0.5rem;
+  }
+  & [data-model-picker-sidebar] button[aria-pressed="true"] {
+    background: var(--pick-tint);
+  }
+  & [data-model-picker-sidebar] > div + div {
+    padding: 0;
+  }
+  & [data-model-picker-effort] {
+    overflow: hidden;
+  }
+  &[data-room-picker="single"] [data-model-picker-effort] {
+    border-inline-start: 1px solid var(--border);
+  }
+  & [data-effort-heading] {
+    height: 2.25rem;
+    transform: none;
+    padding: 0;
+    border: 0;
+    font-weight: 600;
+  }
+  & [data-effort-heading] > span:first-child {
+    color: var(--pick-ink);
+  }
+  & [data-effort-heading] > span + span {
+    display: none;
+  }
+  & [data-effort-level] {
+    height: 2.25rem;
+    border-radius: 0.5rem;
+    text-align: start;
+  }
+  & [data-effort-level][aria-checked="true"],
+  & [data-picked] {
+    color: var(--pick-blue);
+    background: var(--pick-soft);
+  }
+  & [data-model-picker-content] label:has(input[role="combobox"]) > div {
+    border: 1px solid var(--border);
+    border-radius: 0.55rem;
+    padding: 0;
+    transform: none;
+    background: color-mix(in srgb, var(--pick-ink) 4%, transparent);
+  }
+  & [data-model-picker-content] label:focus-within > div {
+    border-color: var(--pick-blue);
+  }
+  & [data-model-picker-content] label > div > svg {
+    inset-inline-start: 0.6rem;
+    inset-inline-end: auto;
+    top: calc(50% - 0.5rem);
+    z-index: 1;
+    color: var(--muted-foreground);
+  }
+  & [data-model-picker-content] input[role="combobox"] {
+    background: transparent;
+    height: 2.125rem;
+    padding-inline: 2rem 0.5rem;
+    outline: none;
+    box-shadow: none;
+    text-align: start;
+  }
+  @media (max-width: 639px) {
+    & [data-room-controls] button:last-child {
+      min-width: 7.75rem;
+    }
+    & [data-picker-start] {
+      min-width: 5.5rem;
+    }
+    & [data-room-seat] select {
+      font-size: 0.8125rem;
+    }
+    & [data-picker-mode] {
+      font-size: 0.8125rem;
+      padding-inline: 0.5rem;
+      gap: 0.25rem;
+    }
+    & [data-picker-mode] svg {
+      display: none;
+    }
+    &[data-room-picker="single"] [data-picker-body] {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1.2fr) minmax(0, 1fr);
+    }
+    &[data-room-picker="single"] [data-picker-body]:has([data-model-picker-sidebar]) {
+      grid-template-rows: auto minmax(0, 1.2fr) minmax(0, 1fr);
+    }
+    &[data-room-picker="single"] [data-model-picker-effort] {
+      border-inline-start: 0;
+      border-top: 1px solid var(--border);
+    }
+    & [data-room-seat] .text-2xs:not(label) {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    & *,
+    & *::before,
+    & *::after {
+      transition: none !important;
+    }
+  }
+}

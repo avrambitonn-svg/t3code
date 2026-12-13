@@ -50,6 +50,7 @@ const RAIL_BUTTON_CLASS_NAME =
   "relative isolate flex w-full cursor-pointer aspect-square items-center justify-center rounded-md transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none";
 
 const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
+  horizontal: boolean;
   entry: ProviderInstanceEntry;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   selected: boolean;
@@ -106,8 +107,8 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
         acpRegistryAgentId={props.entry.acpRegistryAgentId}
         acpRegistryIconUrl={props.entry.acpRegistryIconUrl}
         showBadge={showInstanceBadge}
-        className="size-6 z-30"
-        iconClassName="size-5"
+        className={props.horizontal ? "size-5 shrink-0" : "size-6 z-30"}
+        iconClassName={props.horizontal ? "size-4" : "size-5"}
         indicatorBackground={
           props.hovered && !isDisabled
             ? "var(--muted)"
@@ -117,6 +118,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
         }
         {...(props.entry.accentColor ? { badgeClassName: "h-3 min-w-3 px-0.5 text-5xs" } : {})}
       />
+      {props.horizontal && <bdi className="max-w-32 truncate">{props.entry.displayName}</bdi>}
     </Toolbar.Button>
   );
 
@@ -143,6 +145,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   onSelectInstance: (instanceId: ProviderInstanceId | "favorites") => void;
   onFocusSearch: () => void;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  horizontal?: boolean;
   showFavorites?: boolean;
   disabledInstanceIds?: ReadonlySet<ProviderInstanceId>;
   selectableUnavailableInstanceIds?: ReadonlySet<ProviderInstanceId>;
@@ -158,7 +161,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the selected provider item's DOM offset to position the selection indicator
   useLayoutEffect(() => {
     const content = sidebarContentRef.current;
-    if (!content) {
+    if (!content || props.horizontal) {
       return;
     }
     const selectedItem = Array.from(
@@ -171,6 +174,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
     setSelectedIndicatorTop(selectedItem.offsetTop + selectedItem.offsetHeight / 2 - 10);
   }, [
     // Adding, removing or reordering providers moves the selected item, so the indicator re-measures.
+    props.horizontal,
     props.instanceEntries,
     props.selectedInstanceId,
     showFavorites,
@@ -181,10 +185,10 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
       className="flex w-11 shrink-0 flex-col overflow-hidden bg-muted/30"
       data-model-picker-sidebar="true"
       aria-label={m(msg("Providers"))}
-      orientation="vertical"
+      orientation={props.horizontal ? "horizontal" : "vertical"}
       onKeyDown={(event) => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        if (event.key === "ArrowRight") {
+        if (event.key === (props.horizontal ? "ArrowDown" : "ArrowRight")) {
           event.preventDefault();
           props.onFocusSearch();
           return;
@@ -192,8 +196,12 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
       }}
     >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div ref={sidebarContentRef} className="relative flex min-h-full flex-col gap-1 p-1">
-          {selectedIndicatorTop !== null ? (
+        <div
+          data-provider-buttons
+          ref={sidebarContentRef}
+          className="relative flex min-h-full flex-col gap-1 p-1"
+        >
+          {!props.horizontal && selectedIndicatorTop !== null ? (
             <div
               data-model-picker-selected-indicator="true"
               className="pointer-events-none absolute right-1 z-10 h-5 w-0.75 rounded-full bg-primary transition-[top] duration-200 ease-out forced-colors:bg-[Highlight] motion-reduce:transition-none"
@@ -233,6 +241,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
           {props.instanceEntries.map((entry) => (
             <ModelPickerSidebarItem
               key={entry.instanceId}
+              horizontal={!!props.horizontal}
               entry={entry}
               instanceEntries={props.instanceEntries}
               selected={props.selectedInstanceId === entry.instanceId}

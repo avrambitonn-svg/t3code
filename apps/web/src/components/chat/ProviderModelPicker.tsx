@@ -6,7 +6,7 @@ import {
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import { RegistryContext } from "@effect/atom-react";
-import { T, useGT, plural, part } from "gt-react";
+import { T, useGT, useLocale, plural, part } from "gt-react";
 import {
   createContext,
   memo,
@@ -17,6 +17,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { LayoutListIcon, SearchIcon } from "lucide-react";
+import "./roomPicker.css";
 import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 
@@ -163,6 +165,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const size = props.size ?? "sm";
   const [showRoom, setShowRoom] = useState(true);
   const split = props.additiveSelection === true;
+  const roomPicker = !!props.roomControls;
+  const locale = useLocale();
   if (!split && !showRoom) setShowRoom(true);
   const docked = props.effortColumn !== undefined;
 
@@ -321,6 +325,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
 
   const picker = (
     <ModelPickerContent
+      providerTabs={roomPicker}
       additiveSelection={props.additiveSelection === true}
       searchInputRef={searchInputRef}
       environmentId={props.environmentId}
@@ -500,12 +505,20 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           };
         }}
         initialFocus={isCoarsePointer || (split && showRoom) ? popupRef : searchInputRef}
-        align={props.popupAlign ?? "start"}
+        // The trigger changes width with each model, pause count and round limit.
+        // Anchor the room to the stable composer instead of following that label.
+        anchor={
+          roomPicker
+            ? () => triggerRef.current?.closest("[data-chat-composer-footer]") ?? triggerRef.current
+            : undefined
+        }
+        align={roomPicker ? "center" : (props.popupAlign ?? "start")}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
         {...(docked
           ? { side: "top" as const, collisionAvoidance: { side: "shift", align: "shift" } as const }
           : {})}
+        variant={roomPicker ? "picker" : "default"}
         className="before:hidden"
         padding="none"
         touchBackdrop
@@ -513,25 +526,25 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         {props.effortColumn ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
             <div
-              className="flex max-h-(--available-height) flex-col"
-              style={
-                split
-                  ? {
-                      backgroundImage:
-                        "linear-gradient(90deg,#E0805F,#F0B74A,#35C9A5,#6FA0F6,#B9A4FF)",
-                      backgroundSize: "100% 2px",
-                      backgroundRepeat: "no-repeat",
-                    }
-                  : undefined
+              dir={roomPicker ? (locale === "he" ? "rtl" : "ltr") : undefined}
+              data-room-picker={
+                roomPicker ? (split ? (showRoom ? "room" : "models") : "single") : undefined
               }
+              className="flex max-h-(--available-height) flex-col"
             >
-              <div className="flex shrink-0 flex-wrap items-center justify-between border-b border-border empty:hidden">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2 empty:hidden">
                 {props.roomControls}
+                {roomPicker && !split && (
+                  <bdi className="min-w-0 truncate text-sm font-medium text-muted-foreground">
+                    {triggerLabel}
+                  </bdi>
+                )}
                 {split && (
                   <button
                     type="button"
                     aria-expanded={showRoom}
-                    className="me-2 rounded-md bg-muted px-2 py-1 text-xs"
+                    data-picker-mode
+                    className="shrink-0 border border-border"
                     onClick={() => {
                       setShowRoom(!showRoom);
                       if (showRoom)
@@ -539,31 +552,29 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                       else focusEffort("any");
                     }}
                   >
+                    {showRoom ? (
+                      <SearchIcon aria-hidden className="size-4" />
+                    ) : (
+                      <LayoutListIcon aria-hidden className="size-4" />
+                    )}
                     {showRoom ? <T>Models</T> : <T>Room</T>}
                   </button>
                 )}
               </div>
-              {/* The room grows with the cards. Keep the search list at a fixed height. */}
               <div
-                className={cn(
-                  "flex h-86.5 min-h-0 max-sm:flex-col",
-                  props.additiveSelection
-                    ? showRoom
-                      ? "h-auto max-h-[min(72dvh,39rem)] w-[min(94vw,32.5rem)]"
-                      : "h-86.5 w-[min(94vw,32.5rem)]"
-                    : "max-sm:h-auto",
-                  split &&
-                    "[&_[data-model-picker-content]]:max-w-none [&_[data-model-picker-content]]:flex-1",
-                  split && showRoom && "[&_[data-model-picker-content]]:hidden",
-                )}
+                data-picker-body
+                className={
+                  roomPicker ? undefined : "flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col"
+                }
               >
                 {picker}
                 <div
                   data-model-picker-effort
                   className={cn(
-                    "flex min-h-0 w-48 flex-col sm:shrink-0 border-s border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-s-0",
-                    props.additiveSelection && "w-full max-sm:h-auto border-s-0",
-                    split && (showRoom ? "flex-auto" : "hidden"),
+                    "flex min-h-0 min-w-0 flex-col",
+                    !roomPicker &&
+                      "w-48 sm:shrink-0 border-s border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-s-0",
+                    split && (showRoom ? "flex-1" : "hidden"),
                   )}
                   onKeyDown={(event) => {
                     if (
@@ -573,7 +584,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                     )
                       return;
                     const backKey =
-                      props.additiveSelection && event.currentTarget.matches(":dir(rtl)")
+                      roomPicker && event.currentTarget.matches(":dir(rtl)")
                         ? "ArrowRight"
                         : "ArrowLeft";
                     if (event.key !== backKey || event.altKey || event.ctrlKey || event.metaKey)

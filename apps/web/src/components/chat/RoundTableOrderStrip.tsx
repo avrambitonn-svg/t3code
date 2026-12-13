@@ -25,17 +25,19 @@ function modelFamily(option: ModelEsque) {
 }
 
 const button =
-  "rounded-lg border border-border px-2 py-1 text-xs hover:bg-muted disabled:opacity-40 aria-pressed:bg-primary aria-pressed:text-primary-foreground";
+  "rounded-lg border border-border px-2 py-1 text-xs hover:bg-muted disabled:opacity-40 aria-pressed:bg-foreground/10 aria-pressed:text-foreground";
 const field =
-  "mt-1 block w-full min-w-0 truncate rounded-lg border border-border bg-background px-1.5 py-1.5 text-xs text-foreground";
+  "mt-0.5 block h-8 w-full min-w-0 truncate rounded-lg border border-border bg-background px-2 text-sm text-foreground";
 
 function Duration({
   name,
+  instanceId,
   skip,
   limit,
   set,
 }: {
   name: string;
+  instanceId: ProviderInstanceId;
   skip: Pause;
   limit: number | null;
   set: (value?: Pause) => void;
@@ -50,7 +52,7 @@ function Duration({
   const [draft, type] = useState<string | null>(null);
   const label = gt`Rounds to skip for ${{ name }}`;
   return (
-    <div className="space-y-2 rounded-lg bg-muted/60 p-2">
+    <div data-pause-for={instanceId} className="space-y-2 rounded-lg bg-muted/60 p-2">
       <div className="flex flex-wrap items-center justify-between gap-1">
         <bdi className="font-medium">{name}</bdi>
         <button type="button" className="text-info" onClick={() => set()}>
@@ -93,7 +95,12 @@ function Duration({
             onClick={() => {
               edit(true);
               if (skip === "all") change(4);
-              requestAnimationFrame(() => numberField.current?.select());
+              requestAnimationFrame(() => {
+                const field = numberField.current;
+                field?.focus({ preventScroll: true });
+                field?.select();
+                field?.closest("[data-pause-for]")?.scrollIntoView({ block: "nearest" });
+              });
             }}
           >
             <T>Custom</T>
@@ -357,10 +364,9 @@ export function RoundTableOrderStrip({
             key={id}
             data-room-seat
             className={
-              "rounded-xl border border-border border-s-[3px] bg-background p-2 " +
+              "rounded-xl border border-border bg-foreground/[0.025] px-2.5 py-2 motion-safe:transition-opacity " +
               (enabled ? "" : "opacity-70")
             }
-            style={{ borderInlineStartColor: color(id) }}
             onKeyDown={(e) => {
               if (e.target instanceof HTMLSelectElement) return;
               if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
@@ -370,7 +376,7 @@ export function RoundTableOrderStrip({
             }}
           >
             <div
-              className="flex cursor-grab flex-wrap items-center gap-1.5 select-none"
+              className="flex h-7 cursor-grab items-center gap-1.5 select-none"
               onPointerDown={(e) => {
                 if (
                   e.pointerType === "mouse" &&
@@ -381,6 +387,7 @@ export function RoundTableOrderStrip({
             >
               <button
                 type="button"
+                data-picker-grip
                 className="cursor-grab touch-none rounded p-1 hover:bg-muted active:cursor-grabbing"
                 aria-label={gt`Drag to reorder ${{ label }}`}
                 onPointerDown={(e) => lift(e, index, move)}
@@ -393,15 +400,18 @@ export function RoundTableOrderStrip({
               >
                 <GripVerticalIcon className="size-4 text-muted-foreground" />
               </button>
-              {enabled && (
-                <span
-                  className="grid size-5 place-items-center rounded-full font-semibold text-black"
-                  style={{ background: color(id) }}
-                >
-                  {position + 1}
-                </span>
-              )}
-              <bdi className="truncate font-semibold">{name(id)}</bdi>
+              <span
+                aria-hidden
+                className="grid size-5 shrink-0 place-items-center rounded-full font-semibold text-foreground"
+                style={{
+                  background: enabled
+                    ? "color-mix(in srgb," + color(id) + " 26%,transparent)"
+                    : "var(--muted)",
+                }}
+              >
+                {enabled ? position + 1 : "–"}
+              </span>
+              <bdi className="min-w-0 truncate text-sm font-semibold">{name(id)}</bdi>
               {role && (
                 <span className="text-2xs text-muted-foreground">
                   {role === "proposer"
@@ -410,12 +420,6 @@ export function RoundTableOrderStrip({
                       ? gt({ context: "role of an AI agent in a debate" })`Critic`
                       : gt({ context: "role of an AI agent in a debate" })`Judge`}
                 </span>
-              )}
-              {!enabled && (
-                <bdi className="truncate text-muted-foreground">
-                  {options.find((o) => o.slug === seat.model)?.name ?? seat.model}{" "}
-                  {effort && getDescriptorStringValue(effort, seat)}
-                </bdi>
               )}
               {enabled && multi && (
                 <span className="text-2xs text-muted-foreground">
@@ -432,14 +436,15 @@ export function RoundTableOrderStrip({
                           : gt`Skipped`}
                 </span>
               )}
-              <div className="ms-auto flex items-center gap-2">
+              <div className="ms-auto flex shrink-0 items-center gap-2">
                 {multi &&
                   enabled &&
                   (position > 0 || answered.size > 0 || selectedStart) &&
                   !paused && (
                     <button
                       type="button"
-                      className="flex items-center gap-1 rounded-md border border-info/30 bg-info/10 px-2 py-1 text-info hover:bg-info/20 aria-pressed:bg-info aria-pressed:text-info-foreground"
+                      data-picker-start
+                      className="flex h-7 items-center justify-center gap-1 rounded-lg border px-2"
                       aria-pressed={selectedStart}
                       onClick={() => {
                         const pauses = plan?.pauses ?? {};
@@ -460,80 +465,81 @@ export function RoundTableOrderStrip({
                 />
               </div>
             </div>
-            {enabled && (
-              <div className="mt-1.5 grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-2">
-                <label className="min-w-0 text-2xs text-muted-foreground">
-                  <T>Model</T>
-                  <select
-                    dir="ltr"
-                    className={field}
-                    value={seat.model}
-                    onChange={(e) => changeModel(e.target.value)}
-                  >
-                    {!options.some((m) => m.slug === seat.model) && (
-                      <option value={seat.model}>{seat.model}</option>
-                    )}
-                    {models.map((m) => (
-                      <option
-                        key={m.slug}
-                        value={m.slug}
-                        disabled={m.isUnavailable || !!disabledReason?.(id, m.slug)}
-                      >
-                        {groupLevels &&
-                        options.some((o) => o !== m && modelFamily(o) === modelFamily(m))
-                          ? modelFamily(m)
-                          : m.name}
+            <fieldset
+              disabled={!enabled}
+              className="mt-1 grid min-w-0 grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-2"
+            >
+              <label className="min-w-0 text-2xs text-muted-foreground">
+                <T>Model</T>
+                <select
+                  dir="ltr"
+                  className={field}
+                  value={seat.model}
+                  onChange={(e) => changeModel(e.target.value)}
+                >
+                  {!options.some((m) => m.slug === seat.model) && (
+                    <option value={seat.model}>{seat.model}</option>
+                  )}
+                  {models.map((m) => (
+                    <option
+                      key={m.slug}
+                      value={m.slug}
+                      disabled={m.isUnavailable || !!disabledReason?.(id, m.slug)}
+                    >
+                      {groupLevels &&
+                      options.some((o) => o !== m && modelFamily(o) === modelFamily(m))
+                        ? modelFamily(m)
+                        : m.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="min-w-0 text-2xs text-muted-foreground">
+                <T>Reasoning effort</T>
+                <select
+                  dir="ltr"
+                  className={field}
+                  disabled={!effort && !variants.length}
+                  value={
+                    effort
+                      ? (getDescriptorStringValue(effort, seat) ?? "")
+                      : variants.length
+                        ? seat.model
+                        : ""
+                  }
+                  onChange={(e) => {
+                    if (variants.length) changeModel(e.target.value);
+                    else if (effort)
+                      replace(
+                        createModelSelection(id, seat.model, [
+                          ...(seat.options ?? []).filter((o) => o.id !== effort.id),
+                          { id: effort.id, value: e.target.value },
+                        ]),
+                      );
+                  }}
+                >
+                  {variants.map((o) => (
+                    <option
+                      key={o.slug}
+                      value={o.slug}
+                      disabled={o.isUnavailable || !!disabledReason?.(id, o.slug)}
+                    >
+                      {o.name.slice(modelFamily(o).length).replace(/[()]/g, "").trim() ||
+                        gt`Default`}
+                    </option>
+                  ))}
+                  {!variants.length && (!effort || !getDescriptorStringValue(effort, seat)) && (
+                    <option disabled value="">{gt`Default`}</option>
+                  )}
+                  {effort &&
+                    selectableProviderOptionChoices(effort).map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.label}
                       </option>
                     ))}
-                  </select>
-                </label>
-                <label className="min-w-0 text-2xs text-muted-foreground">
-                  <T>Reasoning effort</T>
-                  <select
-                    dir="ltr"
-                    className={field}
-                    disabled={!effort && !variants.length}
-                    value={
-                      effort
-                        ? (getDescriptorStringValue(effort, seat) ?? "")
-                        : variants.length
-                          ? seat.model
-                          : ""
-                    }
-                    onChange={(e) => {
-                      if (variants.length) changeModel(e.target.value);
-                      else if (effort)
-                        replace(
-                          createModelSelection(id, seat.model, [
-                            ...(seat.options ?? []).filter((o) => o.id !== effort.id),
-                            { id: effort.id, value: e.target.value },
-                          ]),
-                        );
-                    }}
-                  >
-                    {variants.map((o) => (
-                      <option
-                        key={o.slug}
-                        value={o.slug}
-                        disabled={o.isUnavailable || !!disabledReason?.(id, o.slug)}
-                      >
-                        {o.name.slice(modelFamily(o).length).replace(/[()]/g, "").trim() ||
-                          gt`Default`}
-                      </option>
-                    ))}
-                    {!variants.length && (!effort || !getDescriptorStringValue(effort, seat)) && (
-                      <option disabled value="">{gt`Default`}</option>
-                    )}
-                    {effort &&
-                      selectableProviderOptionChoices(effort).map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.label}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-              </div>
-            )}
+                </select>
+              </label>
+            </fieldset>
           </div>
         );
       })}
@@ -563,7 +569,7 @@ export function RoundTableOrderStrip({
                   )}
                   <button
                     type="button"
-                    className="flex items-center gap-1 rounded-full border px-2 py-1 hover:bg-muted aria-pressed:border-dashed aria-pressed:bg-warning/15"
+                    className="flex h-8 items-center gap-1.5 rounded-full border px-2.5 hover:bg-muted aria-pressed:border-dashed aria-pressed:bg-warning/15"
                     style={{
                       borderColor: color(id),
                       backgroundColor: skip
@@ -572,12 +578,25 @@ export function RoundTableOrderStrip({
                     }}
                     aria-pressed={!!skip}
                     disabled={!skip && first.length === 1}
-                    onClick={() => pause(id, skip ? undefined : 1)}
+                    onClick={(event) => {
+                      pause(id, skip ? undefined : 1);
+                      if (skip || !debate) return;
+                      const pane = event.currentTarget.closest("[data-room-scroll]");
+                      requestAnimationFrame(() => {
+                        const duration = pane?.querySelector(
+                          "[data-pause-for=" + CSS.escape(id) + "]",
+                        );
+                        duration?.scrollIntoView({ block: "nearest", behavior: "auto" });
+                      });
+                    }}
                   >
                     {skip ? (
                       <PauseIcon className="size-3" />
                     ) : (
-                      <span className="size-2 rounded-full" style={{ background: color(id) }} />
+                      <span
+                        className="mx-0.5 size-2 rounded-full"
+                        style={{ background: color(id) }}
+                      />
                     )}
                     <bdi>{name(id)}</bdi>
                   </button>
@@ -591,6 +610,7 @@ export function RoundTableOrderStrip({
               return skip ? (
                 <Duration
                   key={id}
+                  instanceId={id}
                   name={name(id)}
                   skip={skip}
                   limit={limit}

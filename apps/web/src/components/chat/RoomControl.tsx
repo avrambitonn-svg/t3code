@@ -20,7 +20,7 @@ export function RoomSettings() {
   const compareEnabled = useRoomStore((state) => state.compareEnabled);
   const setCompareEnabled = useRoomStore((state) => state.setCompareEnabled);
   return (
-    <div dir="auto" className="space-y-3 p-2">
+    <div dir="auto" data-room-settings className="divide-y divide-border px-1 py-2">
       <p className="text-xs text-muted-foreground">
         <T>Applies to all rooms</T>
       </p>
@@ -57,45 +57,46 @@ export function RoomSettings() {
         </span>
         <Switch dir="ltr" size="sm" checked={debateEnabled} onCheckedChange={setDebateEnabled} />
       </label>
-      {debateEnabled ? (
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-muted-foreground">
-            <T>Stop after</T>
-          </span>
-          <div className="flex flex-wrap items-center gap-1">
-            {ROOM_ROUND_LIMITS.map((limit) => (
-              <Button
-                key={limit ?? "none"}
-                type="button"
-                size="xs"
-                variant={roundLimit === limit ? "secondary" : "ghost"}
-                aria-pressed={roundLimit === limit}
-                onClick={() => setRoundLimit(limit)}
-              >
-                {limit === null ? gt`No limit` : gt`${{ limit }} rounds`}
-              </Button>
-            ))}
-          </div>
+      <fieldset
+        disabled={!debateEnabled}
+        className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-3 disabled:opacity-60"
+      >
+        <span className="text-xs text-muted-foreground">
+          <T>Stop after</T>
+        </span>
+        <div className="flex flex-wrap items-center gap-1">
+          {ROOM_ROUND_LIMITS.map((limit) => (
+            <Button
+              key={limit ?? "none"}
+              type="button"
+              size="xs"
+              variant="ghost"
+              disabled={!debateEnabled}
+              aria-pressed={roundLimit === limit}
+              onClick={() => setRoundLimit(limit)}
+            >
+              {limit === null ? gt`No limit` : gt`${{ limit }} rounds`}
+            </Button>
+          ))}
         </div>
-      ) : null}
-      {debateEnabled ? (
-        <label className="flex cursor-pointer items-center justify-between gap-3">
-          <span className="min-w-0">
-            <span className="block text-xs font-medium">
-              <T>Summary when it ends</T>
-            </span>
-            <span className="block text-xs text-muted-foreground">
-              <T>One agent closes with what was agreed, what was not, and the recommendation.</T>
-            </span>
+      </fieldset>
+      <label className="flex cursor-pointer items-center justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block text-xs font-medium">
+            <T>Summary when it ends</T>
           </span>
-          <Switch
-            dir="ltr"
-            size="sm"
-            checked={summaryEnabled}
-            onCheckedChange={setSummaryEnabled}
-          />
-        </label>
-      ) : null}
+          <span className="block text-xs text-muted-foreground">
+            <T>One agent closes with what was agreed, what was not, and the recommendation.</T>
+          </span>
+        </span>
+        <Switch
+          dir="ltr"
+          size="sm"
+          disabled={!debateEnabled}
+          checked={summaryEnabled}
+          onCheckedChange={setSummaryEnabled}
+        />
+      </label>
     </div>
   );
 }

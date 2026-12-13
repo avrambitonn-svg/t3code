@@ -9,14 +9,12 @@ import { RoundTableOrderStrip } from "./RoundTableOrderStrip";
 export function RoomPanel({ threadRef, ...order }: ComponentProps<typeof RoundTableOrderStrip>) {
   const [settings, setSettings] = useState(false);
   const active = useRoomStore((state) => Boolean(state.debates[scopedThreadKey(threadRef)]));
-  const button =
-    "flex-1 rounded-md px-1 py-1 text-xs text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs";
   return (
     <div data-room-panel className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 gap-1 p-1.5">
+      <div className="flex shrink-0 gap-4 border-b border-border px-4">
         <button
           type="button"
-          className={button}
+          data-picker-section
           aria-pressed={!settings}
           onClick={() => setSettings(false)}
         >
@@ -24,7 +22,7 @@ export function RoomPanel({ threadRef, ...order }: ComponentProps<typeof RoundTa
         </button>
         <button
           type="button"
-          className={button}
+          data-picker-section
           aria-pressed={settings}
           onClick={() => setSettings(true)}
         >
@@ -33,7 +31,8 @@ export function RoomPanel({ threadRef, ...order }: ComponentProps<typeof RoundTa
       </div>
       <div
         key={String(settings)}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-1.5"
+        data-room-scroll
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2 [overflow-anchor:none] [scrollbar-gutter:stable]"
       >
         {settings ? (
           <RoomSettings />

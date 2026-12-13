@@ -183,12 +183,22 @@ it.each(["survivor", "reorder", "pause", "from", "entire", "resume", "later"] as
 
     const claude = page.getByRole("button", { name: /^Claude Opus 4.6/ });
     await claude.click();
+    // A different trigger label must not move the open picker. Check its
+    // screen position as well as its dimensions after the browser lays it out.
+    const frame = () => {
+      const panel = document.querySelector<HTMLElement>("[data-room-picker]")!;
+      const { x, y, width, height } = panel.getBoundingClientRect();
+      return [x, y, width, height].map(Math.round);
+    };
     const discussion = page.getByRole("button", { name: "Discussion", exact: true });
+    await expect.element(discussion).toBeVisible();
+    const initial = frame();
     await discussion.click();
     const count = () => document.querySelector("[data-room-count]")?.textContent;
     const codex = page.getByRole("switch", { name: "Codex" });
     await codex.click();
     await vi.waitFor(() => expect(count()).toBe("2"));
+    await vi.waitFor(() => expect(frame()).toEqual(initial));
     await codex.click();
     await vi.waitFor(() => expect(count()).toBe("1"));
     await expect.element(discussion).toHaveAttribute("aria-pressed", "true");
@@ -218,6 +228,7 @@ it.each(["survivor", "reorder", "pause", "from", "entire", "resume", "later"] as
     ).toContain("Discussion · 2");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await expect.element(page.getByText("Applies to all rooms")).toBeVisible();
+    await vi.waitFor(() => expect(frame()).toEqual(initial));
     if (["pause", "entire", "from"].includes(scenario)) {
       useRoomStore.getState().setDebateEnabled(true);
       useRoomStore.getState().setRoundLimit(null);
@@ -236,6 +247,7 @@ it.each(["survivor", "reorder", "pause", "from", "entire", "resume", "later"] as
       await page.getByRole("button", { name: "Custom", exact: true }).click();
       const duration = page.getByRole("textbox", { name: "Rounds to skip for Claude" });
       await duration.fill("17");
+      await vi.waitFor(() => expect(frame()).toEqual(initial));
       await expect.element(page.getByText("Returns in round 18")).toBeVisible();
       await userEvent.keyboard("{Escape}");
       await expect.element(participants).toBeVisible();

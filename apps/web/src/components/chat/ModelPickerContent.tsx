@@ -369,6 +369,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   searchInputRef: RefObject<HTMLInputElement | null>;
   /** Sits beside an effort column: fills the shared row, and stacks above it on narrow screens. */
   docked?: boolean;
+  providerTabs?: boolean;
   /** Right at the end of the search text moves into the popup's effort column. */
   onFocusEffort?: () => void;
   /** Closes the list column, inside the popup's fixed height. */
@@ -984,6 +985,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       >
         {showSidebar && (
           <ModelPickerSidebar
+            horizontal={!!props.providerTabs}
             selectedInstanceId={selectedInstanceId}
             onSelectInstance={handleSelectInstance}
             onFocusSearch={focusSearchInput}
@@ -1050,7 +1052,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           <div
             className={cn(
               "flex min-h-0 flex-1 flex-col overflow-hidden bg-muted/40",
-              showSidebar && "border-l border-border/70",
+              showSidebar && !props.providerTabs && "border-l border-border/70",
             )}
           >
             <ComboboxSearchInput
@@ -1068,7 +1070,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                   return;
                 }
                 const rtlColumns =
-                  props.additiveSelection && pickerContentRef.current?.matches(":dir(rtl)");
+                  props.providerTabs && pickerContentRef.current?.matches(":dir(rtl)");
                 if (
                   showSidebar &&
                   !e.altKey &&
