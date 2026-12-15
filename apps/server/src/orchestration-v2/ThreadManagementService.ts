@@ -1,3 +1,4 @@
+import { DEFAULT_ROOM } from "@t3tools/shared/model";
 import type {
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -828,11 +829,19 @@ const make = Effect.gen(function* () {
       case "delegated_task.request":
         return orchestrator.getThreadRecords(command.parentThreadId, []).pipe(
           Effect.flatMap((parent) =>
-            assertProviderInstanceEnabled({
-              projectId: parent.thread.projectId,
-              commandId: command.commandId,
-              instanceId: command.modelSelection.instanceId,
-            }),
+            Effect.forEach(
+              [
+                command.modelSelection,
+                ...(command.defaultRoom ? DEFAULT_ROOM.slice(1).map((s) => s.selection) : []),
+              ],
+              ({ instanceId }) =>
+                assertProviderInstanceEnabled({
+                  projectId: parent.thread.projectId,
+                  commandId: command.commandId,
+                  instanceId,
+                }),
+              { discard: true },
+            ),
           ),
         );
       case "prepared-run.release":

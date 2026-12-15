@@ -1664,14 +1664,24 @@ export default function ChatView(props: ChatViewProps) {
     settings,
     activeProject?.id ?? null,
   );
+  // A delegated room is already queued by the server. Restore its picker without sending again.
+  const delegatedRoom =
+    parentSubagentThreadId !== null &&
+    serverProjection?.runs.some((run) => run.userMessageId.endsWith(":room:3:antigravity")) ===
+      true;
   const canStartRoom =
-    isLocalDraftThread && serverConfig?.environment.capabilities.requiredWorktreeBootstrap === true;
+    delegatedRoom ||
+    (isLocalDraftThread &&
+      serverConfig?.environment.capabilities.requiredWorktreeBootstrap === true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- seed the route's external selection atom once the provider catalog arrives.
   useLayoutEffect(() => {
     if (!canStartRoom) return;
     const draft = draftSendState(routeThreadKey);
     if (draft.roomInitialized) return;
-    if (composerModelSelectionExplicit || appAtomRegistry.get(fanoutSelectionsAtom) !== null) {
+    if (
+      (!delegatedRoom && composerModelSelectionExplicit) ||
+      appAtomRegistry.get(fanoutSelectionsAtom) !== null
+    ) {
       draft.roomInitialized = true;
       return;
     }
@@ -1681,6 +1691,7 @@ export default function ChatView(props: ChatViewProps) {
     appAtomRegistry.set(fanoutSelectionsAtom, initial);
   }, [
     canStartRoom,
+    delegatedRoom,
     composerModelSelectionExplicit,
     fanoutSelectionsAtom,
     providerInstanceEntries,

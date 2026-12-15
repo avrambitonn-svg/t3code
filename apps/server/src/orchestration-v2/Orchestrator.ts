@@ -96,7 +96,7 @@ import {
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { DEFAULT_ROOM, modelSelectionsEqual } from "@t3tools/shared/model";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {
@@ -11111,6 +11111,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : { type: "defer_start", workspaceStrategy: command.workspaceStrategy },
       } satisfies Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
       yield* dispatchMessage(childMessageCommand, events, effects);
+      // Reserve every hand-off in the same transaction as the child, before its first
+      // response can wake the parent. Normal queue delivery performs provider handoff.
+      if (command.defaultRoom) {
+        for (const [index, { label, selection }] of DEFAULT_ROOM.slice(1).entries()) {
+          yield* dispatchMessage(
+            {
+              ...childMessageCommand,
+              messageId: MessageId.make(
+                `${childMessageId}:room:${index + 2}:${selection.instanceId}`,
+              ),
+              text: `[Room · ${label} · round 1] Your turn. Review the original task and earlier answers. Add what they missed, correct errors, and give a self-contained conclusion. Do not repeat completed actions or create additional reviewers.`,
+              modelSelection: selection,
+              dispatchMode: { type: "queue_after_active" },
+            },
+            events,
+            effects,
+          );
+        }
+      }
 
       const childProjection = yield* getProjectionWithPendingEvents(childThreadId, events);
       const childRun = childProjection.runs[0];

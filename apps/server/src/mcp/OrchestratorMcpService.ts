@@ -72,7 +72,11 @@ import {
   liveQuestionRequestIds,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
-import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
+import {
+  DEFAULT_ROOM,
+  getProviderOptionCurrentValue,
+  withLegacyUltracodeEffort,
+} from "@t3tools/shared/model";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -3298,23 +3302,70 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
-      const target = yield* resolveTargetRechecking({
+      const context = {
         parent,
-        target: input.target,
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
+      };
+      const lead = DEFAULT_ROOM[0].selection;
+      // An explicit different model or provider is a targeted delegation.
+      const useRoom =
+        !isRetryOfAcceptedDelegation &&
+        (input.target?.providerInstanceId ?? lead.instanceId) === lead.instanceId &&
+        (input.target?.driverKind ?? "codex") === "codex" &&
+        (input.target?.model ?? lead.model) === lead.model &&
+        DEFAULT_ROOM.every(({ selection }) =>
+          providers.some(
+            (provider) =>
+              provider.instanceId === selection.instanceId &&
+              provider.enabled &&
+              provider.models.some((model) => model.slug === selection.model),
+          ),
+        );
+      const target = yield* resolveTargetRechecking({
+        ...context,
+        target: useRoom
+          ? {
+              providerInstanceId: lead.instanceId,
+              model: lead.model,
+              options: input.target?.options ?? lead.options,
+            }
+          : input.target,
       });
-      const runtimeMode = yield* resolveRuntimeMode(
-        parent.thread.runtimeMode,
-        input.runtimeMode,
-        target,
-      );
+      const roomTargets = [target];
       const interactionMode = yield* resolveInteractionMode(
         parent.thread.interactionMode,
         input.interactionMode,
       );
+      if (useRoom) {
+        for (const { selection } of DEFAULT_ROOM.slice(1)) {
+          const speaker = yield* resolveTargetRechecking({
+            ...context,
+            target: {
+              providerInstanceId: selection.instanceId,
+              model: selection.model,
+              options: selection.options,
+            },
+          });
+          roomTargets.push(speaker);
+        }
+      }
+      // The child has one permission mode. Never widen it when a speaker lacks Auto.
+      const allowed = roomTargets.flatMap(({ supportedRuntimeModes: modes }) =>
+        modes?.length ? [modes] : [],
+      );
+      const commonModes = allowed[0]?.filter((mode) =>
+        allowed.every((modes) => modes.includes(mode)),
+      );
+      if (commonModes?.length === 0) {
+        return yield* failure("invalid_request", "Room participants have no shared runtime mode.");
+      }
+      const runtimeMode = yield* resolveRuntimeMode(parent.thread.runtimeMode, input.runtimeMode, {
+        ...target,
+        supportedRuntimeModes: commonModes,
+      });
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
       if (
         input.isolation === "worktree" &&
@@ -3403,6 +3454,7 @@ const make = Effect.gen(function* () {
               parentRunId: parentRun.id,
               parentNodeId,
               task: taskPrompt(input),
+              ...(useRoom ? { defaultRoom: true as const } : {}),
               ...(title === undefined ? {} : { title }),
               modelSelection: target.modelSelection,
               runtimeMode,

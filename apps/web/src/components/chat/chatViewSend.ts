@@ -36,7 +36,7 @@ import {
   DraftId,
 } from "../../composerDraftStore";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
-import { createModelSelection } from "@t3tools/shared/model";
+import { createModelSelection, DEFAULT_ROOM } from "@t3tools/shared/model";
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "../../providerInstances";
 import { getComposerPromptInjectionState, getComposerProviderState } from "./composerProviderState";
 import {
@@ -66,22 +66,16 @@ import { formatInlineContextReference } from "../../lib/composerContextReference
 
 // Only start a room when the full local roster is available. Never substitute another model.
 export function defaultRoomSelections(entries: readonly ProviderInstanceEntry[]) {
-  const selections: ModelSelection[] = [];
-  for (const [id, model, option, value] of [
-    ["codex", "gpt-6.3-astra", "reasoningEffort", "medium"],
-    ["claudeAgent", "claude-fable-5-2", "effort", "medium"],
-    ["antigravity", "gemini-4-carbon", "thought_level", "high"],
-  ] as const) {
-    const entry = entries.find((candidate) => candidate.instanceId === id);
+  for (const { selection } of DEFAULT_ROOM) {
+    const entry = entries.find((candidate) => candidate.instanceId === selection.instanceId);
     if (
       !entry ||
       !isProviderInstancePickerReady(entry) ||
-      !entry.models.some((candidate) => candidate.slug === model)
+      !entry.models.some((candidate) => candidate.slug === selection.model)
     )
       return null;
-    selections.push({ instanceId: entry.instanceId, model, options: [{ id: option, value }] });
   }
-  return selections;
+  return DEFAULT_ROOM.map(({ selection }) => selection);
 }
 
 // Kept per route so a send in flight, and the multiple-model selections, survive

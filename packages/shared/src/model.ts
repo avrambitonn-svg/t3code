@@ -14,6 +14,28 @@ import { copySorted } from "./Array.ts";
 
 const DEFAULT_PROVIDER_DRIVER_KIND = ProviderDriverKind.make("codex");
 
+// The desktop composer and local MCP delegation use one ordered room preset.
+export const DEFAULT_ROOM = [
+  {
+    label: "GPT-6.3-Astra (Codex)",
+    selection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-6.3-astra", [
+      { id: "reasoningEffort", value: "medium" },
+    ]),
+  },
+  {
+    label: "Claude Fable 5.2 (Claude)",
+    selection: createModelSelection(ProviderInstanceId.make("claudeAgent"), "claude-fable-5-2", [
+      { id: "effort", value: "medium" },
+    ]),
+  },
+  {
+    label: "Gemini 4 Carbon (Antigravity)",
+    selection: createModelSelection(ProviderInstanceId.make("antigravity"), "gemini-4-carbon", [
+      { id: "thought_level", value: "high" },
+    ]),
+  },
+] as const;
+
 export function modelSelectionCommandType(
   currentInstanceId: ProviderInstanceId,
   selection: ModelSelection,

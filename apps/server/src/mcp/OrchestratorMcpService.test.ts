@@ -2724,6 +2724,137 @@ describe("OrchestratorMcpService provider resolution", () => {
       }),
   );
 
+  it.effect("delegates a room as one child with ordered queued turns", () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("mcp-room");
+      const providers = [
+        ["codex", "gpt-6.3-astra"],
+        ["claudeAgent", "claude-fable-5-2"],
+        ["antigravity", "gemini-4-carbon"],
+      ].map(([name, model]) =>
+        providerSnapshot({
+          instanceId: ProviderInstanceId.make(name!),
+          driver: ProviderDriverKind.make(name!),
+          model: model!,
+        }),
+      );
+      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters(
+        providers.map(({ instanceId, driver }) => ({
+          instanceId,
+          driver,
+          getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+          planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+          openSession: () => Effect.die("No provider process needed for room queue tests"),
+        })),
+      );
+      const layerDatabase = SqlitePersistence.layerMemory;
+      const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
+        { name: "mcp-room", runtimePolicyOverride: { cwd } },
+        layerRegistry,
+        { databaseLayer: layerDatabase, runEffectWorker: false },
+      );
+      const layerSettings = ServerSettings.layerTest({
+        providerInstances: Object.fromEntries(
+          providers.map((p) => [p.instanceId, { driver: p.driver, enabled: true }]),
+        ),
+      });
+      const layerThreads = ThreadManagementService.layer.pipe(
+        Layer.provideMerge(layerOrchestrator),
+        Layer.provide(
+          LegacyV1ThreadImporter.layer.pipe(
+            Layer.provide(layerOrchestrator),
+            Layer.provide(layerDatabase),
+          ),
+        ),
+        Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
+        Layer.provideMerge(layerSettings),
+      );
+      const layerTest = layerOrchestratorService.pipe(
+        Layer.provideMerge(layerThreads),
+        Layer.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            layerRegistry,
+            layerSettings,
+            providerRegistryLayer(providers),
+            Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("parent:create"),
+          threadId: parentThreadId,
+          projectId,
+          title: "MCP parent",
+          modelSelection: { instanceId: codexInstanceId, model: "gpt-6.3-astra" },
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("parent:start"),
+          threadId: parentThreadId,
+          messageId: MessageId.make("parent:message"),
+          text: "Create a thread.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        const request = { task: "Study the proposal", clientRequestId: "create-room" };
+        const result = yield* service.delegateTask(scope, request);
+        const childId = result.childThreadId!;
+        const replay = yield* service.delegateTask(scope, request);
+        assert.equal(replay.childThreadId, childId);
+        const child = yield* orchestrator.getThreadProjection(childId);
+        assert.deepEqual(
+          child.runs.map((run) => [
+            run.providerInstanceId,
+            run.modelSelection.model,
+            run.modelSelection.options?.[0]?.value,
+          ]),
+          [
+            ["codex", "gpt-6.3-astra", "medium"],
+            ["claudeAgent", "claude-fable-5-2", "medium"],
+            ["antigravity", "gemini-4-carbon", "high"],
+          ],
+        );
+        assert.deepEqual(
+          child.runs.slice(1).map((run) => [run.status, run.queuePosition]),
+          [
+            ["queued", 1],
+            ["queued", 2],
+          ],
+        );
+        assert.equal(child.messages.length, 3);
+        assert.match(child.messages[1]!.text, /^\[Room · Claude/);
+        assert.match(child.messages[2]!.text, /^\[Room · Gemini/);
+        const review = yield* service.delegateTask(scope, {
+          task: "Only Claude",
+          clientRequestId: "named",
+          target: { providerInstanceId: ProviderInstanceId.make("claudeAgent") },
+        });
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(review.childThreadId!)).runs.length,
+          1,
+        );
+      }).pipe(Effect.provide(layerTest));
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it.effect.each([
     { name: "parent instance", parentEnabled: true, model: "gpt-5.4" },
     { name: "alternate instance", parentEnabled: false, model: "gpt-5.5" },
