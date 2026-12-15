@@ -10,7 +10,7 @@ import type {
   ProviderInstanceId,
   RuntimeMode,
 } from "@t3tools/contracts";
-import { createModelSelection } from "@t3tools/shared/model";
+import { createModelSelection, DEFAULT_ROOM } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
 
@@ -360,6 +360,7 @@ export function ComposerModelPicker({
     } else onMultipleModelSelectionsChange(next);
     const store = useRoomStore.getState();
     store.setSeats(key, {
+      discussion: keepDiscussion && next.length > 1,
       order: seats,
       enabled: (keepDiscussion ? next : roster).map((s) => s.instanceId),
     });
@@ -474,6 +475,29 @@ export function ComposerModelPicker({
                       );
                       if (restored.length > 1) {
                         applyRoster(restored);
+                        return;
+                      }
+                    }
+                    if (!discussion) {
+                      const defaults = DEFAULT_ROOM.map(({ selection }) => selection).filter(
+                        (seat) =>
+                          instanceEntries.some(
+                            (entry) =>
+                              entry.enabled &&
+                              entry.instanceId === seat.instanceId &&
+                              entry.models.some((model) => model.slug === seat.model),
+                          ),
+                      );
+                      if (
+                        defaults.length > 1 &&
+                        defaults.some((s) => s.instanceId === roster[0]?.instanceId)
+                      ) {
+                        applyRoster(defaults, [
+                          ...defaults,
+                          ...order.filter(
+                            (s) => !defaults.some((d) => d.instanceId === s.instanceId),
+                          ),
+                        ]);
                         return;
                       }
                     }

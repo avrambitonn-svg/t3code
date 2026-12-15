@@ -153,7 +153,7 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
+import { DEFAULT_ROOM, formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
 import { projectScriptCwd, resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -473,6 +473,8 @@ import {
   draftFanoutSelectionsAtom,
   draftSendState,
 } from "./chat/chatViewSend";
+import { useRoomStore } from "../roomStore";
+import { savedDiscussion } from "../roomPlan";
 import {
   isCompactCommandMessage,
   type LocalThreadErrorEntry,
@@ -1675,22 +1677,54 @@ export default function ChatView(props: ChatViewProps) {
       serverConfig?.environment.capabilities.requiredWorktreeBootstrap === true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- seed the route's external selection atom once the provider catalog arrives.
   useLayoutEffect(() => {
-    if (!canStartRoom) return;
+    const seats = useRoomStore.getState().seats[routeThreadKey];
+    // A two-speaker handoff can also arrive from the coordinator while this view is closed.
+    // Only infer seats from actual runs, never from message text alone.
+    const last = serverProjection?.runs.at(-1);
+    const previous = serverProjection?.runs.at(-2);
+    const paired =
+      seats?.discussion === undefined &&
+      last?.providerInstanceId === DEFAULT_ROOM[1].selection.instanceId &&
+      previous?.providerInstanceId === DEFAULT_ROOM[0].selection.instanceId &&
+      previous.status === "completed" &&
+      serverProjection?.messages.some(
+        (m) =>
+          m.id === last.userMessageId &&
+          m.role === "user" &&
+          m.text.startsWith(`[Room · ${DEFAULT_ROOM[1].label} · round 1]`),
+      );
+    const restored =
+      savedDiscussion(seats) ??
+      (paired ? [DEFAULT_ROOM[0].selection, DEFAULT_ROOM[1].selection] : null);
+    if (seats?.discussion === false || (!canStartRoom && !restored)) return;
     const draft = draftSendState(routeThreadKey);
     if (draft.roomInitialized) return;
     if (
-      (!delegatedRoom && composerModelSelectionExplicit) ||
+      (!restored && !delegatedRoom && composerModelSelectionExplicit) ||
       appAtomRegistry.get(fanoutSelectionsAtom) !== null
     ) {
       draft.roomInitialized = true;
       return;
     }
-    const initial = defaultRoomSelections(providerInstanceEntries);
+    const initial = restored ?? defaultRoomSelections(providerInstanceEntries);
+    if (
+      restored &&
+      !restored.every((seat) =>
+        providerInstanceEntries.some(
+          (entry) =>
+            entry.enabled &&
+            entry.instanceId === seat.instanceId &&
+            entry.models.some((model) => model.slug === seat.model),
+        ),
+      )
+    )
+      return;
     if (!initial) return;
     draft.roomInitialized = true;
     appAtomRegistry.set(fanoutSelectionsAtom, initial);
   }, [
     canStartRoom,
+    serverProjection,
     delegatedRoom,
     composerModelSelectionExplicit,
     fanoutSelectionsAtom,

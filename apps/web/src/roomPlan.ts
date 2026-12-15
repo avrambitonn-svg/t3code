@@ -9,8 +9,15 @@ export interface RoomPlan {
   readonly pauses?: Readonly<Record<string, Pause>>;
 }
 export interface RoomSeats {
+  readonly discussion?: boolean;
   readonly order: readonly ModelSelection[];
   readonly enabled: readonly ProviderInstanceId[];
+}
+
+export function savedDiscussion(seats: RoomSeats | undefined) {
+  if (!seats?.discussion) return null;
+  const roster = seats.order.filter((seat) => seats.enabled.includes(seat.instanceId));
+  return roster.length > 1 ? roster : null;
 }
 
 // Only a broken room round is resumable. An ordinary failed single-agent message
