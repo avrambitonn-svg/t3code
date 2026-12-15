@@ -468,7 +468,11 @@ import {
 } from "./chat/useSystemComposerBanners";
 import { useDraftHeroLayoutTransition } from "./chat/useDraftHeroLayoutTransition";
 import { useLocalDispatchState } from "./chat/useLocalDispatchState";
-import { draftFanoutSelectionsAtom, draftSendState } from "./chat/chatViewSend";
+import {
+  defaultRoomSelections,
+  draftFanoutSelectionsAtom,
+  draftSendState,
+} from "./chat/chatViewSend";
 import {
   isCompactCommandMessage,
   type LocalThreadErrorEntry,
@@ -1660,6 +1664,28 @@ export default function ChatView(props: ChatViewProps) {
     settings,
     activeProject?.id ?? null,
   );
+  const canStartRoom =
+    isLocalDraftThread && serverConfig?.environment.capabilities.requiredWorktreeBootstrap === true;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- seed the route's external selection atom once the provider catalog arrives.
+  useLayoutEffect(() => {
+    if (!canStartRoom) return;
+    const draft = draftSendState(routeThreadKey);
+    if (draft.roomInitialized) return;
+    if (composerModelSelectionExplicit || appAtomRegistry.get(fanoutSelectionsAtom) !== null) {
+      draft.roomInitialized = true;
+      return;
+    }
+    const initial = defaultRoomSelections(providerInstanceEntries);
+    if (!initial) return;
+    draft.roomInitialized = true;
+    appAtomRegistry.set(fanoutSelectionsAtom, initial);
+  }, [
+    canStartRoom,
+    composerModelSelectionExplicit,
+    fanoutSelectionsAtom,
+    providerInstanceEntries,
+    routeThreadKey,
+  ]);
   const activeThreadModelInstanceId = activeThread?.modelSelection.instanceId;
   const { selectedProviderEntry, requestedDriverKind } = resolveComposerProviderSelection({
     entries: providerInstanceEntries,
