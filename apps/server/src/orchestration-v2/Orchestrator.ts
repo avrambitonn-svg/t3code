@@ -4982,6 +4982,115 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Thread ${command.threadId} is no longer empty.`,
         });
     }
+    if (command.type === "thread.metadata.update" && command.ownershipTransfer !== undefined) {
+      const { from, to } = command.ownershipTransfer;
+      const reject = (cause: string) =>
+        new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause,
+        });
+      if (
+        thread.lineage.relationshipToParent !== "subagent" ||
+        thread.lineage.parentThreadId !== from ||
+        thread.forkedFrom?.type !== "node" ||
+        thread.archivedAt !== null ||
+        thread.lineage.workflowStep ||
+        thread.lineage.sideChat ||
+        thread.handoff != null ||
+        isProviderNativeSubagentThread(thread) ||
+        from === to ||
+        to === thread.id ||
+        command.continuation !== undefined
+      ) {
+        return yield* reject("Expected a local delegated child and its current owner.");
+      }
+      const target = yield* projectionStore
+        .getThreadRecords(to, ["runs"], {
+          runStatuses: ["preparing", "starting", "running", "waiting"],
+          includeLatestExecutedRun: true,
+        })
+        .pipe(mapDispatchError(command));
+      const owner = target.thread;
+      if (
+        owner.projectId !== thread.projectId ||
+        owner.runtimeMode !== thread.runtimeMode ||
+        owner.deletedAt !== null ||
+        owner.archivedAt !== null ||
+        owner.handoff != null ||
+        owner.lineage.relationshipToParent === "subagent" ||
+        owner.lineage.workflowStep ||
+        followUpOwnerRun(target.runs)?.rootNodeId == null
+      ) {
+        return yield* reject(
+          "Choose a live parent with a run, in the same project and permission mode.",
+        );
+      }
+      const originalNode = thread.forkedFrom.nodeId;
+      const previous = yield* projectionStore
+        .getThreadRecords(from, ["subagents"], {
+          subagentChildThreadIds: [thread.id],
+        })
+        .pipe(mapDispatchError(command));
+      if (
+        previous.thread.projectId !== thread.projectId ||
+        (!thread.lineage.originalOwnerThreadId &&
+          !previous.subagents.some(
+            (task) =>
+              task.origin === "app_owned" &&
+              task.id === originalNode &&
+              !task.workflow &&
+              !task.remoteChild,
+          ))
+      ) {
+        return yield* reject("Only local app-owned delegations can change owner.");
+      }
+      const work = yield* loadProjectionForCommand(
+        command,
+        ["runs", "runtimeRequests", "providerThreads"],
+        {
+          runStatuses: ["queued", "preparing", "starting", "running", "waiting"],
+          runtimeRequestStatuses: ["pending"],
+        },
+      );
+      if (
+        work.runs.length ||
+        work.runtimeRequests.length ||
+        work.providerThreads.some((t) => (t.pendingBackgroundTasks?.length ?? 0) > 0) ||
+        previous.subagents.some(
+          (task) =>
+            task.result === null ||
+            task.completionDelivery?.state === "pending" ||
+            task.completionDelivery?.state === "claimed",
+        ) ||
+        (yield* liveDeletionCascadeIds(thread.id)).length > 0
+      ) {
+        return yield* reject(
+          "Wait for a leaf child with no active work, queued turns or undelivered results.",
+        );
+      }
+      const now = yield* DateTime.now;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: thread.id,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          ...thread,
+          updatedAt: now,
+          lineage: {
+            ...thread.lineage,
+            originalOwnerThreadId: thread.lineage.originalOwnerThreadId ?? from,
+            parentThreadId: to,
+            rootThreadId: owner.lineage.rootThreadId,
+          },
+        },
+      });
+      return;
+    }
     if (command.type === "thread.archive" && thread.archivedAt !== null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -11263,7 +11372,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         task.childThreadId === child.id &&
         task.id === (child.forkedFrom?.type === "node" ? child.forkedFrom.nodeId : undefined),
     );
-    if (original === undefined || original.result === null) return;
+    // Historical task rows stay with their original run. A transferred child
+    // starts a new task on its new owner on the next follow-up.
+    if (original === undefined ? !child.lineage.originalOwnerThreadId : original.result === null)
+      return;
     const openFollowup = parent.subagents.find(
       (task) =>
         task.id === latestFollowupId &&
@@ -11295,6 +11407,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const taskId = idAllocator.derive.delegatedTaskNode({ commandId: command.commandId });
     const task: OrchestrationV2Subagent = {
       ...original,
+      threadId: parentThreadId,
+      origin: "app_owned",
+      nativeTaskRef: null,
+      childThreadId: child.id,
       createdBy: command.createdBy,
       driver: adapter.driver,
       id: taskId,
@@ -16655,8 +16771,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   );
 
   /**
-   * Thread lineage and fork origin are immutable, so this
-   * is safe to read without holding either thread's dispatch lock.
+   * Ownership changes serialize with message intake and require an idle
+   * child with all previous completions delivered. Fork origin stays fixed.
    */
   const appOwnedSubagentParentThreadId = Effect.fn("Orchestrator.appOwnedSubagentParentThreadId")(
     function* (childThreadId: ThreadId) {
@@ -18855,6 +18971,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       commandThreadId(command),
       dispatchWithReceiptEffect(command),
     );
+    if (command.type === "thread.metadata.update" && command.ownershipTransfer !== undefined) {
+      const { from, to } = command.ownershipTransfer;
+      // Serialize with deletion cascades and intake. Lock top-level parents before
+      // side chats, then the child. Never acquire the same lock twice.
+      return yield* threadDispatch.withDeletionLock(
+        messageIntake.withLock(
+          command.threadId,
+          Effect.gen(function* () {
+            const parents = yield* Effect.forEach([...new Set([from, to])], findThread);
+            const ordered = parents
+              .filter(
+                (p) =>
+                  p !== null &&
+                  p.id !== command.threadId &&
+                  p.lineage.relationshipToParent !== "subagent",
+              )
+              .toSorted((a, b) => Number(!!a?.lineage.sideChat) - Number(!!b?.lineage.sideChat));
+            return yield* ordered.reduceRight(
+              (next, p) => (p === null ? next : threadDispatch.withLock(p.id, next)),
+              dispatch,
+            );
+          }),
+        ),
+      );
+    }
     if (command.type === "thread.create" && command.importedNativeThread !== undefined) {
       // Separate app thread locks cannot serialize the check and write of a shared provider ID.
       return yield* nativeImportLocks.withLock(

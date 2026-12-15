@@ -271,12 +271,27 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }),
     ),
     McpToolAccess.writesThreads(
-      (input) => [input.threadId, input.targetThreadId],
+      (input) => [input.threadId, input.targetThreadId, input.expectedParentThreadId],
       (input) =>
         Effect.gen(function* () {
           const sourcePoint = input.sourcePoint ?? { type: "latest_stable" as const };
           const { threads, projection } = yield* readThread(input.threadId);
           const commandId = yield* newCommandId();
+          if (input.action === "reparent") {
+            const from = yield* required(input.expectedParentThreadId, "expectedParentThreadId");
+            const targetThreadId = yield* required(input.targetThreadId, "targetThreadId");
+            yield* readThread(from);
+            yield* readThread(targetThreadId);
+            const result = yield* threads
+              .dispatch({
+                type: "thread.metadata.update",
+                threadId: projection.thread.id,
+                commandId,
+                ownershipTransfer: { from, to: targetThreadId },
+              })
+              .pipe(Effect.mapError(dispatchFailure));
+            return { sequence: result.sequence, targetThreadId };
+          }
           if (input.action === "merge_back") {
             const targetThreadId = yield* required(input.targetThreadId, "targetThreadId");
             yield* readThread(targetThreadId);
