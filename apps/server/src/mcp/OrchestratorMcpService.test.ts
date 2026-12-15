@@ -2730,7 +2730,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       const providers = [
         ["codex", "gpt-6.3-astra"],
         ["claudeAgent", "claude-fable-5-2"],
-        ["antigravity", "gemini-4-carbon"],
+        ["antigravity", "gemini-4-neon"],
       ].map(([name, model]) =>
         providerSnapshot({
           instanceId: ProviderInstanceId.make(name!),
@@ -2829,7 +2829,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           [
             ["codex", "gpt-6.3-astra", "medium"],
             ["claudeAgent", "claude-fable-5-2", "medium"],
-            ["antigravity", "gemini-4-carbon", "high"],
+            ["antigravity", "gemini-4-neon", "high"],
           ],
         );
         assert.deepEqual(

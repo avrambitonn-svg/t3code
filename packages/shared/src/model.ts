@@ -29,8 +29,8 @@ export const DEFAULT_ROOM = [
     ]),
   },
   {
-    label: "Gemini 4 Carbon (Antigravity)",
-    selection: createModelSelection(ProviderInstanceId.make("antigravity"), "gemini-4-carbon", [
+    label: "Gemini 4 Neon (Antigravity)",
+    selection: createModelSelection(ProviderInstanceId.make("antigravity"), "gemini-4-neon", [
       { id: "thought_level", value: "high" },
     ]),
   },
