@@ -1248,6 +1248,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                         ? selectedModelKeySet.has(modelKey)
                         : modelKey === activeModelKey
                     }
+                    seatNumber={
+                      props.additiveSelection && (selectedModelKeys?.length ?? 0) > 1
+                        ? (selectedModelKeys?.indexOf(modelKey) ?? -1) + 1 || undefined
+                        : undefined
+                    }
                     favoriteStarOnHover={selectedInstanceId === "favorites" && !isSearching}
                     showInstanceBadge={badgedInstanceIds.has(model.instanceId)}
                     showNewBadge={model.badge === "new"}

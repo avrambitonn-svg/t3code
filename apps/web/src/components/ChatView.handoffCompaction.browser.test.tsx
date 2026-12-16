@@ -402,6 +402,9 @@ it("keeps provider cards in sync with individual draft seats", async () => {
     .click();
   await vi.waitFor(() => expect(positions()).toEqual(["1", "2"]));
   expect(document.querySelectorAll("[data-room-seat]")).toHaveLength(2);
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-model-seat-number] [aria-hidden]")?.textContent).toBe("1"),
+  );
   await userEvent.keyboard("{Escape}");
   await codex.click();
   await vi.waitFor(() => expect(positions()).toEqual(["1"]));

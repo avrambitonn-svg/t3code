@@ -23333,5 +23333,6 @@
   "fc13f4422557c840": ["Move ", ["label"], " earlier"],
   "bff3b199fa1fb270": ["Move ", ["label"], " later"],
   "96ab488788438469": ["Remove ", ["label"], " from the round table"],
-  "a42f6ff05d851fd6": "Everyone replies in order in this chat"
+  "a42f6ff05d851fd6": "Everyone replies in order in this chat",
+  "062824f3985071e3": [", speaking position ", ["position"]]
 }
