@@ -352,7 +352,7 @@ export function ComposerModelPicker({
       if (
         !onProviderModelSelect(first.instanceId, first.model, {
           focusComposer: false,
-          roomOptions: first.options,
+          roomOptions: first.options ?? [],
         })
       )
         return;
@@ -470,7 +470,7 @@ export function ComposerModelPicker({
                     if (!discussion && saved?.enabled.length) {
                       const restored = order.filter(
                         (s) =>
-                          saved.enabled.includes(s.instanceId) &&
+                          (saved.enabled.includes(s.instanceId) || byId.has(s.instanceId)) &&
                           instanceEntries.some((e) => e.enabled && e.instanceId === s.instanceId),
                       );
                       if (restored.length > 1) {

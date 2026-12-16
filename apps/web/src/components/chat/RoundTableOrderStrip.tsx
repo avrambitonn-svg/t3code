@@ -15,6 +15,8 @@ import { answeredSeats, planRound, type Pause, type RoomPlan } from "../../roomP
 import { useRoomStore } from "../../roomStore";
 import { useQuietThreadProjection } from "../../state/entities";
 import { Switch } from "../ui/switch";
+import { ComposerSeatOptions } from "./ComposerModelEffort";
+import { resolveSeatTraitsInput } from "./composerProviderState";
 import { roundTableSpeakerLabel } from "./chatViewSend";
 import type { ModelEsque } from "./providerIconUtils";
 import { roomRoleForSeat, speakerColor } from "./roomProtocol";
@@ -312,10 +314,23 @@ export function RoundTableOrderStrip({
         const enabled = position >= 0;
         const label = roundTableSpeakerLabel(seat, providerInstanceEntries);
         const options = modelOptions.get(id) ?? [];
+        const replace = (next: ModelSelection) => save(order.map((s) => (s === seat ? next : s)));
+        const changeOptions = (next: ModelSelection["options"]) =>
+          replace(createModelSelection(id, seat.model, next));
+        const traits = entry
+          ? resolveSeatTraitsInput({
+              provider: entry.driverKind,
+              instanceId: id,
+              model: seat.model,
+              models: entry.models,
+              modelOptions: seat.options,
+              onModelOptionsChange: changeOptions,
+            })
+          : null;
         const effort = entry
           ? getProviderOptionDescriptors({
               caps: getProviderModelCapabilities(entry.models, seat.model, entry.driverKind),
-              selections: seat.options,
+              selections: traits?.modelOptions,
             }).find(isReasoningSelect)
           : undefined;
         const currentModel = options.find((o) => o.slug === seat.model);
@@ -351,7 +366,6 @@ export function RoundTableOrderStrip({
           next.splice(to, 0, seat);
           save(next);
         };
-        const replace = (next: ModelSelection) => save(order.map((s) => (s === seat ? next : s)));
         const paused = activePauses[id];
         const responding = first.includes(seat);
         const selectedStart = plan?.start === id;
@@ -510,12 +524,10 @@ export function RoundTableOrderStrip({
                   onChange={(e) => {
                     if (variants.length) changeModel(e.target.value);
                     else if (effort)
-                      replace(
-                        createModelSelection(id, seat.model, [
-                          ...(seat.options ?? []).filter((o) => o.id !== effort.id),
-                          { id: effort.id, value: e.target.value },
-                        ]),
-                      );
+                      changeOptions([
+                        ...(traits?.modelOptions ?? []).filter((o) => o.id !== effort.id),
+                        { id: effort.id, value: e.target.value },
+                      ]);
                   }}
                 >
                   {variants.map((o) => (
@@ -539,6 +551,7 @@ export function RoundTableOrderStrip({
                     ))}
                 </select>
               </label>
+              {traits && <ComposerSeatOptions traits={traits} multi={multi} />}
             </fieldset>
           </div>
         );

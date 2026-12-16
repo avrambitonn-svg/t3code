@@ -197,3 +197,22 @@ export function resolveComposerTraitsInput(
   if (!persistence) return null;
   return { ...rest, ...persistence, modelOptions: selections };
 }
+
+/** One discussion seat's traits: its own options, written back to the seat, never the prompt. */
+export function resolveSeatTraitsInput(input: {
+  provider: ProviderDriverKind;
+  instanceId: ProviderInstanceId;
+  model: string;
+  models: ReadonlyArray<ServerProviderModel>;
+  modelOptions: ReadonlyArray<ProviderOptionSelection> | undefined;
+  onModelOptionsChange: (next: ReadonlyArray<ProviderOptionSelection> | undefined) => void;
+}): TraitsSelectionInput {
+  const { selections } = resolveComposerOptionSelections(
+    input.models,
+    input.model,
+    input.provider,
+    input.modelOptions,
+    undefined,
+  );
+  return { ...input, modelOptions: selections, allowPromptInjectedEffort: false };
+}

@@ -19,7 +19,11 @@ export interface DraftAgentRosterControls {
   /** Whether a new chat can seat more than one agent. */
   readonly multiple: boolean;
   readonly onChange: (next: ReadonlyArray<ModelSelection> | null) => void;
-  readonly onSelect: (instanceId: ProviderInstanceId, model: string) => boolean;
+  readonly onSelect: (
+    instanceId: ProviderInstanceId,
+    model: string,
+    options?: { roomOptions: ModelSelection["options"] },
+  ) => boolean;
 }
 
 /** On an empty chat: choose which agents answer. Each card is one agent, in its own color. */
@@ -56,7 +60,13 @@ export function DraftAgentRoster({
     const remaining = next[0];
     // The last agent cannot leave: someone has to answer.
     if (!remaining) return;
-    if (controls.onSelect(remaining.instanceId, remaining.model)) controls.onChange(null);
+    if (
+      controls.onSelect(remaining.instanceId, remaining.model, {
+        roomOptions: remaining.options ?? [],
+      })
+    ) {
+      controls.onChange(null);
+    }
   };
 
   return (

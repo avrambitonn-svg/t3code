@@ -273,9 +273,13 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   next.scrollIntoView({ block: "nearest" });
 }
 
-function EffortLevels(props: { traits: TraitsSelectionInput }) {
+function EffortLevels(props: { traits: TraitsSelectionInput; seat?: boolean }) {
   const traits = useTraitsSelection(props.traits);
-  const { effort, others } = columnControls(traits.selectDescriptors, traits.booleanDescriptors);
+  const controls = columnControls(traits.selectDescriptors, traits.booleanDescriptors);
+  // The card already has a compact reasoning selector next to the model.
+  const effort = props.seat && controls.effort?.kind === "select" ? null : controls.effort;
+  const { others } = controls;
+  if (props.seat && (traits.modelIsUnavailable || (!effort && !others.length))) return null;
   if (traits.modelIsUnavailable) {
     return (
       <>
@@ -589,7 +593,7 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
 }
 
 const FOOTER_SEGMENT =
-  "flex h-6 cursor-pointer items-center justify-center gap-1 px-2 text-muted-foreground text-xs outline-none first:rounded-l-md last:rounded-r-md hover:text-foreground data-checked:bg-input/72 data-checked:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset forced-colors:data-checked:outline-2 forced-colors:data-checked:outline-solid forced-colors:data-checked:-outline-offset-2 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-dashed forced-colors:focus-visible:-outline-offset-2 forced-colors:data-checked:focus-visible:outline-4 forced-colors:data-checked:focus-visible:outline-double forced-colors:data-checked:focus-visible:-outline-offset-4";
+  "flex h-6 cursor-pointer items-center justify-center gap-1 px-2 text-muted-foreground text-xs outline-none first:rounded-s-md last:rounded-e-md hover:text-foreground data-checked:bg-input/72 data-checked:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset forced-colors:data-checked:outline-2 forced-colors:data-checked:outline-solid forced-colors:data-checked:-outline-offset-2 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-dashed forced-colors:focus-visible:-outline-offset-2 forced-colors:data-checked:focus-visible:outline-4 forced-colors:data-checked:focus-visible:outline-double forced-colors:data-checked:focus-visible:-outline-offset-4";
 
 function SpeedSegment(props: {
   checked: boolean;
@@ -685,6 +689,23 @@ function UltracodeControl(props: { traits: TraitsSelectionInput }) {
         {ultracodeToggle.label}
       </button>
     </div>
+  );
+}
+
+/** Keep each seat's extra options and speed with the model that sends them. */
+export function ComposerSeatOptions(props: { traits: TraitsSelectionInput; multi: boolean }) {
+  return (
+    <>
+      {props.multi && (
+        <div className="col-span-full flex min-w-0 flex-wrap items-center gap-2 empty:hidden">
+          <SpeedControl traits={props.traits} />
+          <UltracodeControl traits={props.traits} />
+        </div>
+      )}
+      <div className="col-span-full min-w-0 empty:hidden" onKeyDownCapture={moveBetweenRows}>
+        <EffortLevels traits={props.traits} seat />
+      </div>
+    </>
   );
 }
 

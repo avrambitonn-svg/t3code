@@ -162,6 +162,27 @@ it.each(["survivor", "reorder", "pause", "from", "entire", "resume", "later"] as
                 currentValue: "medium",
                 options: ["low", "medium", "high"].map((id) => ({ id, label: id })),
               },
+              ...(provider.instanceId === CLAUDE
+                ? [
+                    {
+                      type: "boolean" as const,
+                      id: "ultracode",
+                      label: "Ultracode",
+                      currentValue: false,
+                    },
+                  ]
+                : [
+                    {
+                      type: "select" as const,
+                      id: "serviceTier",
+                      label: "Speed",
+                      currentValue: "standard",
+                      options: [
+                        { id: "standard", label: "Standard" },
+                        { id: "fast", label: "Fast" },
+                      ],
+                    },
+                  ]),
             ],
           },
         })),
@@ -235,6 +256,11 @@ it.each(["survivor", "reorder", "pause", "from", "entire", "resume", "later"] as
     }
     await participants.click();
     if (scenario === "survivor") {
+      await page.getByRole("radio", { name: "Fast", exact: true }).click();
+      await page
+        .getByRole("combobox", { name: /Reasoning effort/ })
+        .nth(1)
+        .selectOptions("high");
       await page.getByRole("switch", { name: /Claude/ }).click();
       await vi.waitFor(() => expect(count()).toBe("1"));
       const key = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
@@ -291,6 +317,21 @@ it.each(["survivor", "reorder", "pause", "from", "entire", "resume", "later"] as
       const levels = page.getByRole("combobox", { name: /Reasoning effort/ });
       await levels.nth(0).selectOptions("low");
       await levels.nth(1).selectOptions("high");
+      await page.getByRole("radio", { name: "Fast", exact: true }).click();
+      await page.getByRole("button", { name: "Ultracode", exact: true }).click();
+      // Toggling the same model in search must recover the configured seat.
+      await page.getByRole("button", { name: "Models", exact: true }).click();
+      await page.getByPlaceholder("Search models...").fill("GPT-5.4");
+      const match = page.getByRole("option", { name: /GPT-5.4/ }).first();
+      await match.click();
+      await vi.waitFor(() => expect(count()).toBe("1"));
+      await match.click();
+      await vi.waitFor(() => expect(count()).toBe("2"));
+      await page.getByRole("button", { name: "Room", exact: true }).click();
+      await page.getByRole("button", { name: "Single", exact: true }).click();
+      await discussion.click();
+      await vi.waitFor(() => expect(count()).toBe("2"));
+      await vi.waitFor(() => expect(frame()).toEqual(initial));
       const other = page.getByRole("button", { name: /Drag to reorder Claude/ });
       await userEvent.dragAndDrop(move, other);
       await vi.waitFor(() =>
@@ -321,6 +362,18 @@ it.each(["survivor", "reorder", "pause", "from", "entire", "resume", "later"] as
       { timeout: 5000 },
     );
     expect(sent()).toHaveLength(expected.length);
+    if (scenario === "survivor" || scenario === "reorder") {
+      expect(sent()[0]?.modelSelection?.options).toEqual(
+        expect.arrayContaining([
+          { id: "serviceTier", value: "fast" },
+          { id: "reasoningEffort", value: "high" },
+        ]),
+      );
+      if (scenario === "reorder") {
+        expect(sent()[1]?.modelSelection?.options).toContainEqual({ id: "ultracode", value: true });
+        expect(sent()[0]?.modelSelection?.options?.some((o) => o.id === "ultracode")).toBe(false);
+      }
+    }
     if (scenario === "entire" || scenario === "from") {
       const key = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
       await vi.waitFor(() => expect(useRoomStore.getState().plans[key]).toBeUndefined());

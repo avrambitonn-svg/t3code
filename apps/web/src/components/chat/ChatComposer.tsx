@@ -4301,16 +4301,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         environmentContexts: composerEnvironmentContexts,
         selectedPromptEffort,
         selectedModelSelection,
-        multipleModelSelections:
-          multipleModelSelections !== null
-            ? multipleModelSelections.map((selection) =>
-                selection.instanceId === selectedModelSelection.instanceId &&
-                selection.model === selectedModelSelection.model &&
-                !selection.options
-                  ? selectedModelSelection
-                  : selection,
-              )
-            : null,
+        // A seat with default options must not inherit the single model's sticky settings.
+        multipleModelSelections,
         providerAvailable:
           multipleModelSelections !== null ||
           (!noProviderAvailable && providerSendBlockReason === null),
