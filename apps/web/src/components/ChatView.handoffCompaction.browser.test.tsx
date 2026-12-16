@@ -142,7 +142,7 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   expect(messages()).toEqual([sent]);
 });
 
-it.each(["survivor", "reorder", "pause", "from", "entire", "resume", "later"] as const)(
+it.each(["single", "survivor", "reorder", "pause", "from", "entire", "resume", "later"] as const)(
   "dispatches the selected discussion roster after %s",
   async (scenario) => {
     await page.viewport(1440, 940);
@@ -151,7 +151,15 @@ it.each(["survivor", "reorder", "pause", "from", "entire", "resume", "later"] as
       acceptCommands: true,
       providers: [CLAUDE_PROVIDER, CODEX_PROVIDER].map((provider) => ({
         ...provider,
-        models: provider.models.map((model) => ({
+        models: (scenario === "single"
+          ? [
+              ...provider.models,
+              provider.instanceId === CLAUDE
+                ? { slug: "claude-fable-5-2", name: "Claude Fable 5.2", isCustom: false }
+                : { slug: "gpt-6.3-astra", name: "GPT-6.3-Astra", isCustom: false },
+            ]
+          : provider.models
+        ).map((model) => ({
           ...model,
           capabilities: {
             optionDescriptors: [
@@ -214,6 +222,37 @@ it.each(["survivor", "reorder", "pause", "from", "entire", "resume", "later"] as
     const discussion = page.getByRole("button", { name: "Discussion", exact: true });
     await expect.element(discussion).toBeVisible();
     const initial = frame();
+    if (scenario === "single") {
+      await page.getByRole("radio", { name: /high/i }).click();
+      await page.getByRole("button", { name: "Ultracode", exact: true }).click();
+      await discussion.click();
+      const levels = page.getByRole("combobox", { name: /Reasoning effort/ });
+      await expect.element(levels.nth(0)).toHaveValue("medium");
+      await expect.element(levels.nth(1)).toHaveValue("high");
+      await expect
+        .element(page.getByRole("button", { name: "Ultracode", exact: true }))
+        .toHaveAttribute("aria-pressed", "true");
+      await userEvent.keyboard("{Escape}");
+      await userEvent.click(page.getByTestId("composer-editor"));
+      await userEvent.keyboard("room check{Enter}");
+      const sent = () => dispatchedCommands().filter((c) => c.type === "message.dispatch");
+      await vi.waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[0]?.modelSelection).toMatchObject({
+        instanceId: CODEX_PROVIDER.instanceId,
+        model: "gpt-6.3-astra",
+        options: [{ id: "reasoningEffort", value: "medium" }],
+      });
+      expect(sent()[1]?.modelSelection).toMatchObject({
+        instanceId: CLAUDE,
+        model: "claude-opus-4-6",
+        options: expect.arrayContaining([
+          { id: "reasoningEffort", value: "high" },
+          { id: "ultracode", value: true },
+        ]),
+      });
+      useRoomStore.getState().endDebate(scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id)));
+      return;
+    }
     await discussion.click();
     const count = () => document.querySelector("[data-room-count]")?.textContent;
     const codex = page.getByRole("switch", { name: "Codex" });
@@ -268,6 +307,12 @@ it.each(["survivor", "reorder", "pause", "from", "entire", "resume", "later"] as
       expect(saved.seats[key].enabled).toEqual([CODEX_PROVIDER.instanceId]);
       expect(saved.seats[key].order[0].instanceId).toBe(CLAUDE);
       expect(saved.plans).toBeUndefined();
+      const single = page.getByRole("button", { name: "Single", exact: true });
+      await single.click();
+      await expect.element(single).toHaveAttribute("aria-pressed", "true");
+      await expect
+        .element(page.getByRole("radio", { name: /high/i }))
+        .toHaveAttribute("aria-checked", "true");
     } else if (scenario === "pause") {
       await page.getByRole("button", { name: "Claude", exact: true }).click();
       await page.getByRole("button", { name: "Custom", exact: true }).click();

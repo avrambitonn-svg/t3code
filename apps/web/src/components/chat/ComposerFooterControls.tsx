@@ -479,14 +479,16 @@ export function ComposerModelPicker({
                       }
                     }
                     if (!discussion) {
-                      const defaults = DEFAULT_ROOM.map(({ selection }) => selection).filter(
-                        (seat) =>
-                          instanceEntries.some(
-                            (entry) =>
-                              entry.enabled &&
-                              entry.instanceId === seat.instanceId &&
-                              entry.models.some((model) => model.slug === seat.model),
-                          ),
+                      // Keep the single model and its options in its own seat.
+                      const defaults = DEFAULT_ROOM.map(
+                        ({ selection }) => byId.get(selection.instanceId) ?? selection,
+                      ).filter((seat) =>
+                        instanceEntries.some(
+                          (entry) =>
+                            entry.enabled &&
+                            entry.instanceId === seat.instanceId &&
+                            entry.models.some((model) => model.slug === seat.model),
+                        ),
                       );
                       if (
                         defaults.length > 1 &&
