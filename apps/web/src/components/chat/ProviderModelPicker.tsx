@@ -5,6 +5,7 @@ import {
   type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
+import { DirectionProvider } from "@base-ui/react/direction-provider";
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT, useLocale, plural, part } from "gt-react";
 import {
@@ -167,6 +168,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const split = props.additiveSelection === true;
   const roomPicker = !!props.roomControls;
   const locale = useLocale();
+  const direction = roomPicker && locale === "he" ? "rtl" : "ltr";
   if (!split && !showRoom) setShowRoom(true);
   const docked = props.effortColumn !== undefined;
 
@@ -212,12 +214,17 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   const focusEffort = (rows: "levels" | "any") => {
     const column = popupRef.current?.querySelector("[data-model-picker-effort]");
-    const activeView = column?.querySelector<HTMLButtonElement>(
-      "[data-room-panel] button[aria-pressed=true]",
-    );
+    const activeView =
+      column?.querySelector<HTMLButtonElement>("[data-picker-grip]") ??
+      column?.querySelector<HTMLButtonElement>(
+        "[data-room-panel] [data-picker-section][aria-pressed=true]",
+      );
     if (activeView) {
       if (split) setShowRoom(true);
-      window.requestAnimationFrame(() => activeView.focus({ preventScroll: true }));
+      window.requestAnimationFrame(() => {
+        activeView.focus({ preventScroll: true });
+        activeView.scrollIntoView({ block: "nearest" });
+      });
       return true;
     }
     const level =
@@ -526,7 +533,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         {props.effortColumn ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
             <div
-              dir={roomPicker ? (locale === "he" ? "rtl" : "ltr") : undefined}
+              dir={roomPicker ? direction : undefined}
               data-room-picker={
                 roomPicker ? (split ? (showRoom ? "room" : "models") : "single") : undefined
               }
@@ -567,7 +574,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   roomPicker ? undefined : "flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col"
                 }
               >
-                {picker}
+                <DirectionProvider direction={direction}>{picker}</DirectionProvider>
                 <div
                   data-model-picker-effort
                   className={cn(
@@ -587,7 +594,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                       roomPicker && event.currentTarget.matches(":dir(rtl)")
                         ? "ArrowRight"
                         : "ArrowLeft";
-                    if (event.key !== backKey || event.altKey || event.ctrlKey || event.metaKey)
+                    const leaveSeat =
+                      split &&
+                      event.key === "Escape" &&
+                      event.target instanceof Element &&
+                      event.target.matches("[data-picker-grip]");
+                    if (
+                      !leaveSeat &&
+                      (event.key !== backKey || event.altKey || event.ctrlKey || event.metaKey)
+                    )
                       return;
                     event.preventDefault();
                     event.stopPropagation();
@@ -597,7 +612,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                     } else searchInputRef.current?.focus();
                   }}
                 >
-                  {props.effortColumn}
+                  <DirectionProvider direction={direction}>{props.effortColumn}</DirectionProvider>
                 </div>
               </div>
               {props.footer}

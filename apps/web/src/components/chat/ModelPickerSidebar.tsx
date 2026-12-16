@@ -188,7 +188,12 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
       orientation={props.horizontal ? "horizontal" : "vertical"}
       onKeyDown={(event) => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        if (event.key === (props.horizontal ? "ArrowDown" : "ArrowRight")) {
+        const towardSearch = props.horizontal
+          ? "ArrowDown"
+          : event.currentTarget.matches(":dir(rtl)")
+            ? "ArrowLeft"
+            : "ArrowRight";
+        if (event.key === towardSearch) {
           event.preventDefault();
           props.onFocusSearch();
           return;
@@ -204,7 +209,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
           {!props.horizontal && selectedIndicatorTop !== null ? (
             <div
               data-model-picker-selected-indicator="true"
-              className="pointer-events-none absolute right-1 z-10 h-5 w-0.75 rounded-full bg-primary transition-[top] duration-200 ease-out forced-colors:bg-[Highlight] motion-reduce:transition-none"
+              className="pointer-events-none absolute end-1 z-10 h-5 w-0.75 rounded-full bg-primary transition-[top] duration-200 ease-out forced-colors:bg-[Highlight] motion-reduce:transition-none"
               style={{ top: selectedIndicatorTop }}
             />
           ) : null}

@@ -232,7 +232,7 @@ it.each(["survivor", "reorder", "pause", "from", "entire", "resume", "later"] as
       await userEvent.type(search, "GPT-5.4");
       await userEvent.keyboard("{ArrowRight}");
       await expect
-        .element(page.getByRole("button", { name: "Participants", exact: true }))
+        .element(page.getByRole("button", { name: /Drag to reorder Claude/ }))
         .toHaveFocus();
       await userEvent.keyboard("{ArrowLeft}");
       await expect.element(search).toHaveFocus();
@@ -341,6 +341,8 @@ it.each(["survivor", "reorder", "pause", "from", "entire", "resume", "later"] as
       await userEvent.keyboard("{ArrowDown}");
       await userEvent.keyboard("{ArrowUp}");
       expect(document.activeElement?.closest("[data-room-panel]")).toBeTruthy();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(page.getByPlaceholder("Search models...")).toHaveFocus();
     }
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(document.querySelector("[data-round-table-order]")).toBeNull());
