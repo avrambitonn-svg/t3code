@@ -93,7 +93,7 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
 
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
-    "Start one child thread with only `task`. Default local rooms queue Codex, Claude and Gemini in order. Do not spawn duplicate reviewers. A different explicit model or provider runs alone. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
+    "Start one child thread with only `task`. For Codex alone set `target.providerInstanceId` to 'codex'. Naming a provider, driver or model runs one agent, even with the default model. For a local discussion omit `target` to queue Codex, Claude and Gemini in order when available. Do not spawn duplicate reviewers. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
   parameters: OrchestratorMcpDelegateTaskInput,
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,

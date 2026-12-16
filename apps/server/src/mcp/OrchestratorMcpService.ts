@@ -3310,12 +3310,12 @@ const make = Effect.gen(function* () {
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
       };
       const lead = DEFAULT_ROOM[0].selection;
-      // An explicit different model or provider is a targeted delegation.
+      // Naming the lead is still a single-provider request, even at the room's default model.
       const useRoom =
         !isRetryOfAcceptedDelegation &&
-        (input.target?.providerInstanceId ?? lead.instanceId) === lead.instanceId &&
-        (input.target?.driverKind ?? "codex") === "codex" &&
-        (input.target?.model ?? lead.model) === lead.model &&
+        input.target?.providerInstanceId === undefined &&
+        input.target?.driverKind === undefined &&
+        input.target?.model === undefined &&
         DEFAULT_ROOM.every(({ selection }) =>
           providers.some(
             (provider) =>

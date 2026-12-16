@@ -11,6 +11,7 @@ import {
   NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   type OrchestratorMcpCapabilitiesResult,
+  OrchestratorMcpDelegateTaskInput,
   type Project,
   OrchestratorMcpTarget,
   type OrchestrationV2ThreadShell,
@@ -81,6 +82,7 @@ import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
+const decodeDelegation = Schema.decodeEffect(OrchestratorMcpDelegateTaskInput);
 
 const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
@@ -2724,7 +2726,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       }),
   );
 
-  it.effect("delegates a room as one child with ordered queued turns", () =>
+  it.effect("keeps explicit targets solo and queues ordered turns for untargeted rooms", () =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("mcp-room");
       const providers = [
@@ -2814,6 +2816,31 @@ describe("OrchestratorMcpService provider resolution", () => {
           attachments: [],
           dispatchMode: { type: "start_immediately" },
         });
+        const lead = { providerInstanceId: codexInstanceId, model: "gpt-6.3-astra" };
+        for (const [key, target] of [
+          ["lead", lead],
+          ["instance", { providerInstanceId: codexInstanceId }],
+          ["driver", { driverKind: "codex" }],
+          ["model", { model: lead.model }],
+          ["json", JSON.stringify(lead)],
+        ] as const) {
+          const single = yield* decodeDelegation({
+            task: "Count the blue tiles.",
+            clientRequestId: key,
+            target,
+          });
+          const first = yield* service.delegateTask(scope, single);
+          const retry = yield* service.delegateTask(scope, single);
+          assert.equal(retry.childThreadId, first.childThreadId);
+          const solo = yield* orchestrator.getThreadProjection(first.childThreadId!);
+          assert.deepEqual(
+            solo.runs.map((run) => [run.providerInstanceId, run.modelSelection.model]),
+            [[codexInstanceId, lead.model]],
+          );
+          assert.equal(solo.messages.length, 1);
+          assert.equal(solo.thread.runtimeMode, "approval-required");
+        }
+
         const request = { task: "Study the proposal", clientRequestId: "create-room" };
         const result = yield* service.delegateTask(scope, request);
         const childId = result.childThreadId!;
