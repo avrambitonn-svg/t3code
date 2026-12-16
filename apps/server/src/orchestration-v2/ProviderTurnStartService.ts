@@ -3309,9 +3309,14 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      // A pinned artifact also needs delivery on ordinary turns without a history handoff.
+      // Native resume has no prompt and must keep its normal capability checks.
+      const deliverySession =
+        carriesPendingContext ||
+        (projection.thread.workingArtifact != null &&
+          (!manualResume || unsentResumeMessage !== undefined))
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,

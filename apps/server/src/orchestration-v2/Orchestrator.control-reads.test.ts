@@ -30,6 +30,10 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import { extractArtifacts, workingArtifactRef } from "@t3tools/shared/artifacts";
+import { OrchestrationEffectWorkerV2 } from "./EffectWorker.ts";
+import { makeCapturingCodexAdapter, type CapturedTurn } from "./testkit/CapturingCodexAdapter.ts";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -70,6 +74,7 @@ const makeTestLayer = (
   wrapProjectionStore?: (
     store: ProjectionStore.ProjectionStoreV2Shape,
   ) => ProjectionStore.ProjectionStoreV2Shape,
+  provider = adapter,
 ) =>
   Layer.mergeAll(
     layerDatabase,
@@ -77,7 +82,7 @@ const makeTestLayer = (
     EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
     ProviderReplayHarness.layerWithRegistry(
       { name: "control-reads" },
-      ProviderAdapterRegistry.layerFromAdapters([adapter]),
+      ProviderAdapterRegistry.layerSingle(provider),
       {
         databaseLayer: layerDatabase,
         runEffectWorker: false,
@@ -3466,4 +3471,78 @@ it.effect(
       assert.deepEqual(warnings, []);
     }).pipe(Effect.provide(layer));
   },
+);
+
+it.effect("delivers the pinned artifact on a normal turn without a provider handoff", () =>
+  Effect.gen(function* () {
+    const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+    const provider = makeCapturingCodexAdapter(turns, { modelSelection, response: "Done" });
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const worker = yield* OrchestrationEffectWorkerV2;
+      const threadId = ThreadId.make("pinned-source");
+      const now = yield* DateTime.now;
+      const reply = {
+        id: MessageId.make("answer"),
+        text: '~~~html title="Notes"\n<!doctype html><html><body>Working copy</body></html>\n~~~',
+      };
+      const version = extractArtifacts([reply])[0]!.versions[0]!;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        threadId,
+        projectId: ProjectId.make("project"),
+        title: "Notes",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* projections.apply({
+        id: EventId.make("reply"),
+        type: "message.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...reply,
+          threadId,
+          runId: null,
+          nodeId: null,
+          createdBy: "agent",
+          creationSource: "provider",
+          role: "assistant",
+          attachments: [],
+          streaming: false,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("pin"),
+        threadId,
+        workingArtifact: workingArtifactRef(version),
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("continue"),
+        threadId,
+        messageId: MessageId.make("follow-up"),
+        text: "Update this",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* worker.drain();
+      const captured = yield* Ref.get(turns);
+      assert.lengthOf(captured, 1);
+      assert.include(captured[0]!.text, version.code);
+      assert.include(captured[0]!.text, "Update this");
+    }).pipe(Effect.provide(makeTestLayer(undefined, provider)));
+  }),
 );
