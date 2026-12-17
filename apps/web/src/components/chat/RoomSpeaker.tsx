@@ -63,18 +63,6 @@ export function useRunSpeaker(runId: RunId | null | undefined): RunSpeaker | nul
   };
 }
 
-/** Whether more than one model spoke in this thread, which is what makes it a room. */
-export function useIsRoomThread(): boolean {
-  const ctx = use(TimelineRowCtx);
-  const first = ctx.runs[0];
-  if (!first) return false;
-  return ctx.runs.some(
-    (run) =>
-      run.providerInstanceId !== first.providerInstanceId ||
-      run.modelSelection.model !== first.modelSelection.model,
-  );
-}
-
 export function speakerStyle(speaker: RunSpeaker | null): CSSProperties | undefined {
   return speaker ? ({ "--speaker-color": speaker.color } as CSSProperties) : undefined;
 }
@@ -126,7 +114,7 @@ function actionOfItemType(type: string): SpeakerAction {
 }
 
 /** The live action of a run, or null once it is not the run that is working. */
-export function useSpeakerAction(runId: RunId | null | undefined): SpeakerAction | null {
+function useSpeakerAction(runId: RunId | null | undefined): SpeakerAction | null {
   const ctx = use(TimelineRowCtx);
   const activity = use(TimelineRowActivityCtx);
   const live =
@@ -160,7 +148,7 @@ function SpeakerActionLabel({ action }: { readonly action: SpeakerAction }) {
 }
 
 /** A speaker's face and name: the avatar tile, the model, and the provider under it. */
-export function SpeakerTag({
+function SpeakerTag({
   speaker,
   action = null,
 }: {

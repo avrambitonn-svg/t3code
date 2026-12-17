@@ -13,7 +13,7 @@ const LEGACY_ROUND_TABLE_PATTERN = /^Round table: (.+?), your turn\./;
 /** A speaker ends a debate turn with this when nothing is left to argue. */
 export const ROOM_CONSENSUS_MARK = "[consensus]";
 /** A room summary opens with this line, so the chat can draw it as the summary card. */
-export const ROOM_SUMMARY_MARK = "[Room summary]";
+const ROOM_SUMMARY_MARK = "[Room summary]";
 
 /** The part a speaker plays when the room gives out roles, by its seat. */
 export type RoomRole = "proposer" | "critic" | "judge";

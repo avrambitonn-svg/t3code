@@ -153,7 +153,7 @@ it("shares recent searches across tabs and keeps them for the session when stora
   await expect.element(recent).not.toBeInTheDocument();
 });
 
-it("widens the header icon buttons' touch targets without covering each other", async () => {
+it("keeps the full width of each sidebar navigation row tappable without covering search", async () => {
   const touch = async (enabled: boolean) => {
     await cdp().send("Emulation.setTouchEmulationEnabled", { enabled, maxTouchPoints: 1 });
   };
@@ -166,8 +166,16 @@ it("widens the header icon buttons' touch targets without covering each other", 
   const projects = projectsLocator.element();
   const newThread = page.getByRole("button", { name: "New thread" }).element();
   const hit = (x: number, y: number) => document.elementFromPoint(x, y)?.closest("button");
-  const box = newThread.getBoundingClientRect();
-  expect(hit(box.left + box.width / 2, box.bottom + 8)).toBe(newThread);
-  const edge = projects.getBoundingClientRect();
-  expect(hit(edge.right - 2, edge.top + edge.height / 2)).toBe(projects);
+  for (const button of [newThread, projects]) {
+    const box = button.getBoundingClientRect();
+    expect(box.width).toBeGreaterThan(box.height * 2);
+    for (const x of [box.left + 2, box.right - 2]) {
+      expect(hit(x, box.top + box.height / 2)).toBe(button);
+    }
+  }
+  const search = page.getByRole("combobox", { name: "Search threads" }).element();
+  const box = search.getBoundingClientRect();
+  expect(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)).toBe(
+    search,
+  );
 });

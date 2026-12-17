@@ -5868,7 +5868,6 @@
   "cae675e4fe1f0bae": ["resets in ", ["duration"]],
   "57b9b005b24f55c5": "Plain text",
   "d09775b3946ffc98": "Assembly",
-  "2e90146a23faa738": "Ask anything. @ files, $ skills, / commands",
   "33d049d4935616a6": "Context menu",
   "e692e031f82cd6d3": "Editor",
   "9cabf6351248fa9d": "Open in editor",
@@ -9301,7 +9300,6 @@
   "e2255e49d1938b75": "This server does not support file attachments.",
   "986d460ef539bde2": "Expand composer",
   "8c0b1d41a7ce30df": "Enable a provider in Settings",
-  "409d88c5c6a1eabc": "Ask anything...",
   "5f51a8d065816bd0": "Finding pull request...",
   "c1f54d3646d691c0": "Searching workspace skills...",
   "162c2231ff3c1679": "Searching workspace files...",
@@ -21113,7 +21111,6 @@
   "5d79960ab601b701": "Choose shortcut",
   "2fbd421139ce3c29": "Go back",
   "c4828c33d09ed09c": "Go forward",
-  "18600b36873c0a35": "T3 Code home",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -23180,7 +23177,6 @@
   "57e260ad9efa10a9": "Preparing the preview…",
   "7256773a524980ad": "This artifact could not be shown",
   "ee5afc78fc432abf": "No artifacts yet",
-  "d0db37e8f9afa527": "Ask for a web page, an SVG image or a React component. It opens here, live, next to the conversation.",
   "7e40e13e067778b2": [
     "v",
     {
@@ -23330,9 +23326,5 @@
   "1d57ad97b299651b": "Quote to side chat",
   "11dca084a8325e90": "Quote to side chat",
   "59a70a328e9dd0c9": "Choose side chat",
-  "fc13f4422557c840": ["Move ", ["label"], " earlier"],
-  "bff3b199fa1fb270": ["Move ", ["label"], " later"],
-  "96ab488788438469": ["Remove ", ["label"], " from the round table"],
-  "a42f6ff05d851fd6": "Everyone replies in order in this chat",
   "062824f3985071e3": [", speaking position ", ["position"]]
 }

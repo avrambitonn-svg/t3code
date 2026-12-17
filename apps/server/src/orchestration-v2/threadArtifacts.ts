@@ -29,7 +29,7 @@ import type { ProjectionTimelinePage, ProjectionTimelinePageOptions } from "./Pr
 
 const PAGE_LIMIT = 500;
 const DEFAULT_MAX_PAGES = 10_000;
-export const WORKING_ARTIFACT_INLINE_MAX_CHARS = 32_000;
+const WORKING_ARTIFACT_INLINE_MAX_CHARS = 32_000;
 export const DEFAULT_ARTIFACT_READ_MAX_CHARS = 20_000;
 
 export interface ThreadArtifactReader<E = unknown> extends Partial<WorkingArtifactDirectReader<E>> {
@@ -403,55 +403,55 @@ export function workingArtifactDeliveryKey(ref: WorkingArtifact): string {
 const MAX_FORK_ANCESTOR_HOPS = 16;
 
 /** Resolves the pinned working artifact by reading only its referenced message (no history scan). */
-export const loadWorkingArtifactDirect = Effect.fn("threadArtifacts.loadWorkingArtifactDirect")(
-  function* <E>(
-    reader: WorkingArtifactDirectReader<E>,
-    thread: Pick<OrchestrationV2AppThread, "id" | "workingArtifact" | "forkedFrom">,
-  ) {
-    const ref = thread.workingArtifact ?? null;
-    if (!ref) return null;
-    const seen = new Set<ThreadId>();
-    let currentThreadId: ThreadId | null = thread.id;
-    for (let hop = 0; hop < MAX_FORK_ANCESTOR_HOPS && currentThreadId !== null; hop++) {
-      if (seen.has(currentThreadId)) break;
-      seen.add(currentThreadId);
-      const records: WorkingArtifactThreadRecords = yield* reader.getThreadRecords(
-        currentThreadId,
-        ["messages"],
-        { messageIds: [ref.messageId] },
-      );
-      const message = records.messages?.find(
-        (candidate) => candidate.id === ref.messageId && candidate.role === "assistant",
-      );
-      if (message) {
-        let author: string | undefined;
-        if (message.runId !== null) {
-          const runRecords = yield* reader.getThreadRecords(currentThreadId, ["runs"], {
-            runIds: [message.runId],
-          });
-          author = formatRunAuthor(
-            runRecords.runs?.find((candidate) => candidate.id === message.runId),
-          );
-        }
-        const draft = resolveWorkingArtifact(
-          [{ id: message.id, text: message.text, ...(author === undefined ? {} : { author }) }],
-          ref,
+const loadWorkingArtifactDirect = Effect.fn("threadArtifacts.loadWorkingArtifactDirect")(function* <
+  E,
+>(
+  reader: WorkingArtifactDirectReader<E>,
+  thread: Pick<OrchestrationV2AppThread, "id" | "workingArtifact" | "forkedFrom">,
+) {
+  const ref = thread.workingArtifact ?? null;
+  if (!ref) return null;
+  const seen = new Set<ThreadId>();
+  let currentThreadId: ThreadId | null = thread.id;
+  for (let hop = 0; hop < MAX_FORK_ANCESTOR_HOPS && currentThreadId !== null; hop++) {
+    if (seen.has(currentThreadId)) break;
+    seen.add(currentThreadId);
+    const records: WorkingArtifactThreadRecords = yield* reader.getThreadRecords(
+      currentThreadId,
+      ["messages"],
+      { messageIds: [ref.messageId] },
+    );
+    const message = records.messages?.find(
+      (candidate) => candidate.id === ref.messageId && candidate.role === "assistant",
+    );
+    if (message) {
+      let author: string | undefined;
+      if (message.runId !== null) {
+        const runRecords = yield* reader.getThreadRecords(currentThreadId, ["runs"], {
+          runIds: [message.runId],
+        });
+        author = formatRunAuthor(
+          runRecords.runs?.find((candidate) => candidate.id === message.runId),
         );
-        if (!draft) return null;
-        return {
-          ref,
-          key: artifactKey(draft),
-          draft,
-        } satisfies DirectWorkingArtifact;
       }
-      currentThreadId =
-        records.thread.forkedFrom?.type === "run" ? records.thread.forkedFrom.threadId : null;
+      const draft = resolveWorkingArtifact(
+        [{ id: message.id, text: message.text, ...(author === undefined ? {} : { author }) }],
+        ref,
+      );
+      if (!draft) return null;
+      return {
+        ref,
+        key: artifactKey(draft),
+        draft,
+      } satisfies DirectWorkingArtifact;
     }
-    return null;
-  },
-);
+    currentThreadId =
+      records.thread.forkedFrom?.type === "run" ? records.thread.forkedFrom.threadId : null;
+  }
+  return null;
+});
 
-export function renderWorkingArtifactContext(
+function renderWorkingArtifactContext(
   threadId: ThreadId,
   working: DirectWorkingArtifact,
   options?: {

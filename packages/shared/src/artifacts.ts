@@ -21,7 +21,7 @@ export interface ArtifactTitleFallbacks {
   readonly react: string;
 }
 
-export const DEFAULT_ARTIFACT_TITLE_FALLBACKS: ArtifactTitleFallbacks = {
+const DEFAULT_ARTIFACT_TITLE_FALLBACKS: ArtifactTitleFallbacks = {
   svg: "SVG image",
   html: "Web page",
   react: "React component",

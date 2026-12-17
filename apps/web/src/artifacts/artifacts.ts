@@ -5,15 +5,11 @@
 import type { WorkingArtifact } from "@t3tools/contracts";
 import {
   answerDraft,
-  areSimilarArtifactTitles,
   artifactFileName,
   artifactFromFence as sharedArtifactFromFence,
   artifactKey,
   extractArtifacts as sharedExtractArtifacts,
   hasUnclosedCodeFence,
-  matchesWorkingArtifact,
-  normalizeArtifactId,
-  normalizeArtifactTitleKey,
   resolveWorkingArtifact as sharedResolveWorkingArtifact,
   unclosedCodeFence,
   withDraft,
@@ -33,13 +29,9 @@ import { m } from "../i18n/messages";
 
 export {
   answerDraft,
-  areSimilarArtifactTitles,
   artifactFileName,
   artifactKey,
   hasUnclosedCodeFence,
-  matchesWorkingArtifact,
-  normalizeArtifactId,
-  normalizeArtifactTitleKey,
   unclosedCodeFence,
   withDraft,
   workingArtifactRef,

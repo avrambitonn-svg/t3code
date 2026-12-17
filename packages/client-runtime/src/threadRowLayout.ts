@@ -74,10 +74,9 @@ type DefaultStoredLayout = Readonly<Record<SidebarRowLine, ReadonlyArray<string>
 };
 
 // Stored as "id" or "id:form". Spacers may repeat; every other item appears once.
-// The card as it looked before rows could be arranged, so nobody's sidebar changes until they edit
-// it. Running subagents is new; it only shows while a thread runs some.
+// Keep the desktop row compact. The count only appears while subagents are running.
 const DEFAULT_STORED_LAYOUT: DefaultStoredLayout = {
-  top: ["title"],
+  top: ["title", "subagents"],
   middle: [],
   bottom: [],
   hidden: [
@@ -86,7 +85,6 @@ const DEFAULT_STORED_LAYOUT: DefaultStoredLayout = {
     "time",
     "environment:wide",
     "terminals",
-    "subagents",
     "pullRequest",
     "issues",
     "agents",

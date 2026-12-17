@@ -81,7 +81,7 @@ function sameSource(a: LibraryArtifact, b: LibraryArtifact) {
   );
 }
 
-export function migrateArtifactLibrary(value: unknown): Pick<ArtifactLibraryStore, "items"> {
+function migrateArtifactLibrary(value: unknown): Pick<ArtifactLibraryStore, "items"> {
   if (!value || typeof value !== "object" || !("items" in value) || !Array.isArray(value.items))
     return { items: [] };
   const items: LibraryArtifact[] = [];
