@@ -23,6 +23,7 @@ import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog"
 import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
 import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
+import { SharedRoomDialogHost } from "../components/chat/SharedRoomDialog";
 import { ThreadWorkspaceDialogHost } from "../components/chat/ThreadWorkspaceDialog";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
@@ -36,6 +37,7 @@ import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAp
 import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
 import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
 import { RoomDebateDrivers } from "../components/chat/RoomDebateDrivers";
+import { SharedRoomTurnDrivers } from "../sharedRooms/sharedRoomProviders";
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
 import { isShellLessPage } from "../components/sidebar/mainAppLocation";
 import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
@@ -203,6 +205,7 @@ function RootRouteBranch() {
       ) : null}
       {isElectron ? <RunningThreadKeepAlive /> : null}
       <RoomDebateDrivers />
+      <SharedRoomTurnDrivers />
       <RelayClientInstallDialog />
       <ConnectOnboardingDialog />
       <SshPasswordPromptDialog />
@@ -214,6 +217,7 @@ function RootRouteBranch() {
       <CustomSnoozeDialogHost />
       <ThreadGroupDialogHost />
       <GuestShareDialogHost />
+      <SharedRoomDialogHost />
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />

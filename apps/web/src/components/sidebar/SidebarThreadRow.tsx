@@ -135,6 +135,13 @@ import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { AgentAvatar } from "../chat/AgentAvatar";
+import { SharedRoomMemberStack } from "../chat/AgentOwnerBadge";
+import {
+  findSharedRoomForTarget,
+  resolveRoomMemberDisplay,
+  useSharedRoomStore,
+} from "../../sharedRooms/sharedRoomStore";
+import { usePrimaryEnvironmentId } from "../../state/environments";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
 import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
@@ -821,6 +828,7 @@ const NO_INTENT_PREFETCH = {
 } as const;
 
 export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
+  const sharedPrimaryEnvId = usePrimaryEnvironmentId();
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -1650,11 +1658,34 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {statusNode ?? activityTime}
           </span>
         );
-      case "title":
+      case "title": {
+        const sharedRoom = findSharedRoomForTarget(useSharedRoomStore.getState().roomsById, {
+          threadId: props.thread.id,
+        });
+        const sharedMembers = sharedRoom
+          ? sharedRoom.memberEnvironmentIds.map((envId) => {
+              const store = useSharedRoomStore.getState();
+              const display = resolveRoomMemberDisplay({
+                environmentId: envId,
+                primaryEnvironmentId: sharedPrimaryEnvId,
+                fallbackLabel: "",
+                selfUsername: store.selfUsername,
+                selfColor: store.selfColor,
+                friendProfiles: store.friendProfiles,
+                room: sharedRoom,
+              });
+              return { key: envId, ...display };
+            })
+          : null;
         return (
           <>
             {providerEntry ? (
               <AgentAvatar bare entry={providerEntry} className="self-center" />
+            ) : null}
+            {sharedMembers && sharedMembers.length > 0 ? (
+              <span className="self-center">
+                <SharedRoomMemberStack members={sharedMembers} size="xs" />
+              </span>
             ) : null}
             {title}
             {isRegeneratingTitle ? (
@@ -1664,6 +1695,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : null}
           </>
         );
+      }
     }
   };
   // Each item is built once per render, though line folding asks for it before the line draws it.

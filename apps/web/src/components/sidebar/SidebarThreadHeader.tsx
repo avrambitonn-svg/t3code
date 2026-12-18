@@ -7,6 +7,7 @@ import {
   PlugIcon,
   PlusIcon,
   SearchIcon,
+  UsersRoundIcon,
   WorkflowIcon,
   XIcon,
 } from "lucide-react";
@@ -26,10 +27,12 @@ import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuItemLabel, MenuSeparator } 
 import { textDirection } from "~/textDirection";
 import { SidebarArtifactLibrary } from "./SidebarArtifactLibrary";
 import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
+import { useSharedRoomStore } from "../../sharedRooms/sharedRoomStore";
 
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
   projectScope: ReactNode;
+  onSharedDraft: () => Promise<void>;
   onNewThread: (event: ReactMouseEvent) => void;
   newThreadDisabled: boolean;
   newThreadShortcutLabel: string | null | undefined;
@@ -49,6 +52,7 @@ export function SidebarThreadHeader({
   hasProjects,
   projectScope,
   onNewThread,
+  onSharedDraft,
   newThreadDisabled,
   newThreadShortcutLabel,
   newThreadInProjectShortcutLabel,
@@ -65,6 +69,7 @@ export function SidebarThreadHeader({
   const gt = useGT();
   const navigate = useNavigate();
   const history = useSearchQueryHistoryStore();
+  const openSharedRoomDialog = useSharedRoomStore((state) => state.openDialog);
   const resultsVisible = isSearching && searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
   const activeResultExists = resultsVisible && activeSearchResultIndex < searchResultCount;
@@ -101,6 +106,16 @@ export function SidebarThreadHeader({
         <PlusIcon />
         <span>{gt({ context: "sidebar button that starts a new thread" })`New`}</span>
       </SharedTooltipTrigger>
+      <SidebarNavRow
+        label="שיחה משותפת"
+        onClick={async () => {
+          await onSharedDraft();
+          openSharedRoomDialog({ tab: "room" });
+        }}
+      >
+        <UsersRoundIcon />
+        <span>שיחה משותפת</span>
+      </SidebarNavRow>
       <div className="flex h-8 min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-sidebar-foreground hover:bg-sidebar-row-hover focus-within:bg-sidebar-row-hover focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
         <SearchIcon className="size-4 shrink-0" />
         <SidebarInput
@@ -169,6 +184,7 @@ export function SidebarThreadHeader({
       </div>
       {hasProjects ? projectScope : null}
       <SidebarArtifactLibrary />
+
       <SidebarNavRow
         label={gt`Agents and models`}
         onClick={() => void navigate({ to: "/settings/providers" })}

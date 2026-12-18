@@ -8,6 +8,8 @@ import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { Kbd } from "../ui/kbd";
 import { cn } from "~/lib/utils";
+import type { RoomAgentOwner } from "../../sharedRooms/sharedRoomIdentity";
+import { AgentOwnerBadge } from "./AgentOwnerBadge";
 import { modelPickerModelKey } from "./modelPickerKeys";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -23,6 +25,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   providerAccentColor?: string | undefined;
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
+  owner?: RoomAgentOwner | undefined;
   isFavorite: boolean;
   /** In Favorites every row is starred, so the star shows only on hover. */
   favoriteStarOnHover?: boolean;
@@ -65,7 +68,9 @@ export const ModelListRow = memo(function ModelListRow(props: {
         accentColor={props.providerAccentColor}
         acpRegistryAgentId={props.acpRegistryAgentId}
         acpRegistryIconUrl={props.acpRegistryIconUrl}
+        owner={props.owner}
         showBadge={props.showInstanceBadge}
+        size="compact"
         className="size-4"
         iconClassName="size-4"
         indicatorBackground="var(--popover)"
@@ -84,6 +89,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
           {/* The logo is decorative, so name the provider for screen readers. */}
           <span className="sr-only">, {props.providerDisplayName}</span>
         </div>
+        {props.owner ? <AgentOwnerBadge owner={props.owner} size="xs" /> : null}
         {props.seatNumber !== undefined ? (
           <span
             data-model-seat-number

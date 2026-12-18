@@ -41,6 +41,15 @@ import {
   allEnvironmentShellsBootstrappedAtom,
 } from "./shell";
 import { environmentThreadDetails, environmentThreadShells } from "./threads";
+import {
+  readSharedThreadTurnItems,
+  sharedAssistantMessageTextAtom,
+  sharedQuietThreadAtom,
+  sharedThreadAtom,
+  sharedTimelineVisibleTurnItemsAtom,
+  sharedVisibleTurnItemsAtom,
+} from "../sharedRooms/sharedRoomProjection";
+import { sharedRoomsByThreadIdAtom } from "../sharedRooms/sharedRoomStore";
 import { waitForAtomValue } from "./waitForAtomValue";
 import { m } from "../i18n/messages";
 
@@ -129,11 +138,43 @@ export function useHiddenThreadKeys(): ReadonlySet<string> {
   return useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
 }
 
+function filterSecondarySharedRoomShells(
+  shells: ReadonlyArray<EnvironmentThreadShell>,
+  rooms: ReadonlyMap<ThreadId, { readonly hostEnvironmentId: EnvironmentId }>,
+): ReadonlyArray<EnvironmentThreadShell> {
+  if (rooms.size === 0) return shells;
+  const hostPresent = new Set<ThreadId>();
+  for (const shell of shells) {
+    const room = rooms.get(shell.id);
+    if (room && shell.environmentId === room.hostEnvironmentId) {
+      hostPresent.add(shell.id);
+    }
+  }
+  if (hostPresent.size === 0) return shells;
+  return shells.filter((shell) => {
+    const room = rooms.get(shell.id);
+    if (!room || shell.environmentId === room.hostEnvironmentId) return true;
+    return !hostPresent.has(shell.id);
+  });
+}
+
+const deduplicatedVisibleThreadShellsAtom = Atom.make((get) =>
+  filterSecondarySharedRoomShells(
+    get(environmentThreadShells.visibleThreadShellsAtom),
+    get(sharedRoomsByThreadIdAtom),
+  ),
+).pipe(Atom.withLabel("web-shared-visible-thread-shells"));
+
+const deduplicatedQuietThreadShellsAtom = Atom.make((get) =>
+  filterSecondarySharedRoomShells(
+    get(environmentThreadShells.quietThreadShellsAtom),
+    get(sharedRoomsByThreadIdAtom),
+  ),
+).pipe(Atom.withLabel("web-shared-quiet-thread-shells"));
+
 /** Thread shells minus those the tag filter hides, for lists that show threads to the user. */
 export function useVisibleThreadShells(enabled = true): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(
-    enabled ? environmentThreadShells.visibleThreadShellsAtom : EMPTY_THREAD_SHELLS_ATOM,
-  );
+  return useAtomValue(enabled ? deduplicatedVisibleThreadShellsAtom : EMPTY_THREAD_SHELLS_ATOM);
 }
 
 export function useAllEnvironmentShellsBootstrapped(): boolean {
@@ -175,9 +216,7 @@ export function useQuietThreadShell(ref: ScopedThreadRef | null): EnvironmentThr
 /** Every thread shell, held through streaming ticks and recorded opens unless `live` is set. */
 export function useQuietThreadShells(live = false): ReadonlyArray<EnvironmentThreadShell> {
   return useAtomValue(
-    live
-      ? environmentThreadShells.visibleThreadShellsAtom
-      : environmentThreadShells.quietThreadShellsAtom,
+    live ? deduplicatedVisibleThreadShellsAtom : deduplicatedQuietThreadShellsAtom,
   );
 }
 
@@ -197,18 +236,14 @@ export function useThreadSideChats(
 }
 
 export function useThreadProjection(ref: ScopedThreadRef | null): EnvironmentThread | null {
-  return useAtomValue(
-    ref === null ? EMPTY_THREAD_PROJECTION_ATOM : environmentThreadDetails.threadAtom(ref),
-  );
+  return useAtomValue(ref === null ? EMPTY_THREAD_PROJECTION_ATOM : sharedThreadAtom(ref));
 }
 
 /** The thread's structure, held through streamed assistant and reasoning text; see ThreadStructure. */
 export function useQuietThreadProjection(
   ref: ScopedThreadRef | null,
 ): EnvironmentThreadStructure | null {
-  return useAtomValue(
-    ref === null ? EMPTY_THREAD_PROJECTION_ATOM : environmentThreadDetails.quietThreadAtom(ref),
-  );
+  return useAtomValue(ref === null ? EMPTY_THREAD_PROJECTION_ATOM : sharedQuietThreadAtom(ref));
 }
 
 /** The detail's live visit mark, which the thread structure leaves out. */
@@ -257,9 +292,7 @@ export function useThreadVisibleTurnItems(
   ref: ScopedThreadRef | null,
 ): ReadonlyArray<OrchestrationV2ProjectedTurnItem> {
   return useAtomValue(
-    ref === null
-      ? EMPTY_VISIBLE_TURN_ITEMS_ATOM
-      : environmentThreadDetails.visibleTurnItemsAtom(ref),
+    ref === null ? EMPTY_VISIBLE_TURN_ITEMS_ATOM : sharedVisibleTurnItemsAtom(ref),
   );
 }
 
@@ -268,9 +301,7 @@ export function useTimelineVisibleTurnItems(
   ref: ScopedThreadRef | null,
 ): ReadonlyArray<OrchestrationV2ProjectedTurnItem> {
   return useAtomValue(
-    ref === null
-      ? EMPTY_VISIBLE_TURN_ITEMS_ATOM
-      : environmentThreadDetails.timelineVisibleTurnItemsAtom(ref),
+    ref === null ? EMPTY_VISIBLE_TURN_ITEMS_ATOM : sharedTimelineVisibleTurnItemsAtom(ref),
   );
 }
 
@@ -282,7 +313,7 @@ export function useAssistantMessageText(
   return useAtomValue(
     ref === null || itemId === undefined
       ? EMPTY_ASSISTANT_MESSAGE_TEXT_ATOM
-      : environmentThreadDetails.assistantMessageTextAtom(ref, itemId),
+      : sharedAssistantMessageTextAtom({ ref, itemId }),
   );
 }
 
@@ -364,10 +395,7 @@ export function waitForProjectRemoval(ref: ScopedProjectRef, timeoutMs = 5_000):
 
 /** The thread's loaded timeline, for a handler that reads it once instead of subscribing. */
 export function readThreadTurnItems(ref: ScopedThreadRef) {
-  return (
-    appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(ref))?.projection
-      .visibleTurnItems ?? []
-  );
+  return readSharedThreadTurnItems(ref);
 }
 
 export function readThreadCheckpointSummaries(ref: ScopedThreadRef) {

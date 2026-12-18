@@ -19,7 +19,9 @@ import {
 } from "../Icons";
 
 import { cn } from "~/lib/utils";
+import type { RoomAgentOwner } from "../../sharedRooms/sharedRoomIdentity";
 import { providerClients } from "../settings/providerDriverMeta";
+import { AgentOwnerCornerBadge } from "./AgentOwnerBadge";
 import { ProviderPackageIcon } from "./ProviderPackageIcon";
 import {
   AcpRegistryAgentIcon,
@@ -93,6 +95,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   accentColor?: string | undefined;
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
+  owner?: Pick<RoomAgentOwner, "username" | "initial" | "color"> | undefined;
   showBadge?: boolean;
   badgeContent?: "initials" | "none";
   size?: "default" | "compact";
@@ -179,7 +182,9 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
           {providerInstanceInitials(props.displayName)}
         </span>
       )}
-      {isCustomEndpoint ? null : props.showBadge ? (
+      {props.owner ? (
+        <AgentOwnerCornerBadge owner={props.owner} size={props.size === "compact" ? "xs" : "sm"} />
+      ) : isCustomEndpoint ? null : props.showBadge ? (
         <span
           className={cn(
             "pointer-events-none absolute right-0 bottom-0 z-10 flex h-3.5 min-w-3.5 items-center justify-center rounded-full border px-0.5 text-4xs font-semibold leading-none shadow-sm",

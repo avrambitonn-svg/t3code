@@ -2,6 +2,8 @@ import type { ProviderDriverKind } from "@t3tools/contracts";
 import type { CSSProperties } from "react";
 
 import { cn } from "~/lib/utils";
+import type { RoomAgentOwner } from "../../sharedRooms/sharedRoomIdentity";
+import { AgentOwnerCornerBadge } from "./AgentOwnerBadge";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { speakerColor } from "./roomProtocol";
 
@@ -11,6 +13,7 @@ export interface AgentAvatarEntry {
   readonly accentColor?: string | undefined;
   readonly acpRegistryAgentId?: string | undefined;
   readonly acpRegistryIconUrl?: string | undefined;
+  readonly owner?: RoomAgentOwner | undefined;
 }
 
 const TILE_SIZE = {
@@ -52,7 +55,7 @@ export function AgentAvatar({
         } as CSSProperties
       }
       className={cn(
-        "inline-flex shrink-0 items-center justify-center",
+        "relative inline-flex shrink-0 items-center justify-center",
         bare ? "size-4" : "border border-(--speaker-color)/35 bg-(--speaker-color)/14",
         bare ? null : TILE_SIZE[size],
         className,
@@ -67,6 +70,12 @@ export function AgentAvatar({
         showBadge={false}
         iconClassName={bare ? "size-4" : ICON_SIZE[size]}
       />
+      {entry.owner ? (
+        <AgentOwnerCornerBadge
+          owner={entry.owner}
+          size={size === "lg" ? "md" : size === "md" ? "sm" : "xs"}
+        />
+      ) : null}
     </span>
   );
 }

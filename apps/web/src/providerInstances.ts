@@ -18,6 +18,8 @@ import {
   shouldShowInstanceBadge,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 
+import type { RoomAgentOwner } from "./sharedRooms/sharedRoomIdentity";
+
 export { normalizeProviderAccentColor, shouldShowInstanceBadge };
 
 /** Placeholder for untargetable drafts. Never persist or dispatch it; disable send until replaced. */
@@ -41,6 +43,7 @@ export interface ProviderInstanceEntry {
   readonly isAvailable: boolean;
   readonly snapshot: ServerProvider;
   readonly models: ReadonlyArray<ServerProviderModel>;
+  readonly owner?: RoomAgentOwner | undefined;
 }
 
 /** Status dots share one corner per user, so a badge on one row can't move only that row's dot. */

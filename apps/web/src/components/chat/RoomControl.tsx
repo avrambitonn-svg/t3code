@@ -1,3 +1,7 @@
+import {
+  useCrossEnvRoomQueueStore,
+  stopSharedRoomSequence,
+} from "../../sharedRooms/sharedRoomProviders";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
@@ -105,10 +109,29 @@ export function RoomDebateBanner({ threadRef }: { readonly threadRef: ScopedThre
   const debate = useRoomStore((state) =>
     threadRef ? (state.debates[scopedThreadKey(threadRef)] ?? null) : null,
   );
-  const enabled = useRoomStore((state) => state.debateEnabled);
-  const limit = useRoomStore((state) => state.roundLimit);
-  if (!enabled || !debate || !threadRef) return null;
-  const round = debate.round;
+  const localLimit = useRoomStore((state) => state.roundLimit);
+  const crossSequence = useCrossEnvRoomQueueStore((state) =>
+    threadRef ? (state.sequences[scopedThreadKey(threadRef)] ?? null) : null,
+  );
+  const activeCrossDebate = crossSequence && crossSequence.debateEnabled ? crossSequence : null;
+  if ((!debate && !activeCrossDebate) || !threadRef) return null;
+  const round = debate ? debate.round : activeCrossDebate!.round;
+
+  const limit = debate ? localLimit : activeCrossDebate!.roundLimit;
+  const stopWithSummary = () => {
+    if (activeCrossDebate) {
+      void stopSharedRoomSequence(threadRef, { interrupt: true, summarize: true });
+      return;
+    }
+    void stopRoomDebateWithSummary(threadRef);
+  };
+  const stopOnly = () => {
+    if (activeCrossDebate) {
+      void stopSharedRoomSequence(threadRef, { interrupt: true });
+      return;
+    }
+    void stopRoomDebate(threadRef, { interrupt: true });
+  };
   return (
     <div
       data-room-debate-banner
@@ -135,21 +158,11 @@ export function RoomDebateBanner({ threadRef }: { readonly threadRef: ScopedThre
           )}
         </span>
       </span>
-      <Button
-        type="button"
-        size="xs"
-        variant="ghost"
-        onClick={() => void stopRoomDebateWithSummary(threadRef)}
-      >
+      <Button type="button" size="xs" variant="ghost" onClick={stopWithSummary}>
         <ListChecksIcon className="size-3" />
         <T>Stop and summarize</T>
       </Button>
-      <Button
-        type="button"
-        size="xs"
-        variant="outline"
-        onClick={() => void stopRoomDebate(threadRef, { interrupt: true })}
-      >
+      <Button type="button" size="xs" variant="outline" onClick={stopOnly}>
         <SquareIcon className="size-3" />
         <T>Stop debate</T>
       </Button>

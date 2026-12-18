@@ -465,7 +465,11 @@ export function roundTableSpeakerLabel(
   );
   const model = provider?.models.find((candidate) => candidate.slug === selection.model);
   const modelName = model?.name ?? selection.model;
-  return provider ? `${modelName} (${provider.displayName})` : modelName;
+  if (!provider) return modelName;
+  const providerWithOwner = provider.owner
+    ? `${provider.displayName} · ${provider.owner.username}`
+    : provider.displayName;
+  return `${modelName} (${providerWithOwner})`;
 }
 
 /**

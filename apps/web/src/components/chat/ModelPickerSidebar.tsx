@@ -68,11 +68,14 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     props.selectableUnavailableInstanceIds?.has(props.entry.instanceId) ?? false;
   const isDisabled = (isUnavailable && !unavailableSelectionIsReachable) || isContextDisabled;
   const showInstanceBadge = shouldShowInstanceBadge(props.entry, props.instanceEntries);
+  const ownerQualifiedName = props.entry.owner
+    ? `${props.entry.displayName} · ${props.entry.owner.username}`
+    : props.entry.displayName;
   const tooltip = isUnavailable
     ? describeUnavailableInstance(props.entry, props.messageResolver)
     : isContextDisabled
-      ? (props.getDisabledInstanceTooltip?.(props.entry) ?? props.entry.displayName)
-      : props.entry.displayName;
+      ? (props.getDisabledInstanceTooltip?.(props.entry) ?? ownerQualifiedName)
+      : ownerQualifiedName;
 
   const button = (
     <Toolbar.Button
@@ -98,7 +101,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
       focusableWhenDisabled={!isDisabled}
       aria-pressed={props.selected}
       type="button"
-      aria-label={isUnavailable || isContextDisabled ? tooltip : props.entry.displayName}
+      aria-label={isUnavailable || isContextDisabled ? tooltip : ownerQualifiedName}
     >
       <ProviderInstanceIcon
         driverKind={props.entry.driverKind}
@@ -106,6 +109,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
         accentColor={props.entry.accentColor}
         acpRegistryAgentId={props.entry.acpRegistryAgentId}
         acpRegistryIconUrl={props.entry.acpRegistryIconUrl}
+        owner={props.entry.owner}
         showBadge={showInstanceBadge}
         className={props.horizontal ? "size-5 shrink-0" : "size-6 z-30"}
         iconClassName={props.horizontal ? "size-4" : "size-5"}

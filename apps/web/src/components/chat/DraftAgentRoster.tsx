@@ -1,15 +1,25 @@
 import type { EnvironmentId, ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT } from "gt-react";
+import { UserPlusIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 
+import type { DraftId } from "../../composerDraftStore";
 import {
   isProviderInstancePickerReady,
   isProviderInstancePickerVisible,
 } from "../../providerInstances";
+import { useRoomAwareProviderEntries } from "../../sharedRooms/sharedRoomProviders";
+import {
+  findSharedRoomForTarget,
+  resolveRoomMemberDisplay,
+  useSharedRoomStore,
+} from "../../sharedRooms/sharedRoomStore";
+import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { cn } from "~/lib/utils";
+import { Button } from "../ui/button";
 import { AgentAvatar } from "./AgentAvatar";
-import { useProviderEntries } from "./RoomSpeaker";
+import { AgentOwnerBadge, SharedRoomMemberStack } from "./AgentOwnerBadge";
 import { speakerColor } from "./roomProtocol";
 
 export interface DraftAgentRosterControls {
@@ -29,13 +39,23 @@ export interface DraftAgentRosterControls {
 /** On an empty chat: choose which agents answer. Each card is one agent, in its own color. */
 export function DraftAgentRoster({
   environmentId,
+  draftId = null,
   controls,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly draftId?: DraftId | null | undefined;
   readonly controls: DraftAgentRosterControls;
 }) {
   const gt = useGT();
-  const entries = useProviderEntries(environmentId).filter(
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const { environments } = useEnvironments();
+  const openSharedRoomDialog = useSharedRoomStore((state) => state.openDialog);
+  const roomsById = useSharedRoomStore((state) => state.roomsById);
+  const selfUsername = useSharedRoomStore((state) => state.selfUsername);
+  const selfColor = useSharedRoomStore((state) => state.selfColor);
+  const friendProfiles = useSharedRoomStore((state) => state.friendProfiles);
+  const sharedRoom = findSharedRoomForTarget(roomsById, { draftId });
+  const entries = useRoomAwareProviderEntries(environmentId, { draftId }).filter(
     (entry) =>
       isProviderInstancePickerVisible(entry) &&
       isProviderInstancePickerReady(entry) &&
@@ -43,6 +63,21 @@ export function DraftAgentRoster({
   );
   if (entries.length === 0) return null;
   const seated = controls.selections ?? (controls.current ? [controls.current] : []);
+  const envLabels = new Map(environments.map((env) => [env.environmentId, env.label] as const));
+  const roomMembers = sharedRoom
+    ? sharedRoom.memberEnvironmentIds.map((envId) => {
+        const display = resolveRoomMemberDisplay({
+          environmentId: envId,
+          primaryEnvironmentId,
+          fallbackLabel: envLabels.get(envId) ?? "",
+          selfUsername,
+          selfColor,
+          friendProfiles,
+          room: sharedRoom,
+        });
+        return { key: envId, ...display };
+      })
+    : [];
 
   const toggle = (instanceId: ProviderInstanceId, fallbackModel: string) => {
     const isSeated = seated.some((selection) => selection.instanceId === instanceId);
@@ -74,20 +109,39 @@ export function DraftAgentRoster({
       data-agent-roster
       className="pointer-events-auto mt-6 flex max-w-full flex-col items-center"
     >
-      <p className="mb-2.5 text-xs text-muted-foreground">
-        {controls.multiple ? (
-          <T>
-            Pick agents in speaking order. Selecting a highlighted agent removes all its models.
-          </T>
-        ) : (
-          <T>Who answers this chat?</T>
-        )}
-      </p>
+      <div className="mb-2.5 flex flex-wrap items-center justify-center gap-2">
+        <p className="text-xs text-muted-foreground">
+          {controls.multiple ? (
+            <T>Who is in this chat? Pick one agent, or several to answer together.</T>
+          ) : (
+            <T>Who answers this chat?</T>
+          )}
+        </p>
+        <Button
+          type="button"
+          size="xs"
+          variant={sharedRoom ? "secondary" : "outline"}
+          onClick={() =>
+            openSharedRoomDialog({
+              tab: "room",
+              draftId,
+              defaultEnvironmentId: environmentId,
+            })
+          }
+        >
+          {roomMembers.length > 0 ? (
+            <SharedRoomMemberStack members={roomMembers} size="xs" />
+          ) : (
+            <UserPlusIcon className="size-3" />
+          )}
+          {sharedRoom ? sharedRoom.title : <T>Shared room with friends</T>}
+        </Button>
+      </div>
       <ul
         aria-label={gt`Agents in this chat`}
         className="flex max-w-full flex-wrap items-stretch justify-center gap-2"
       >
-        {entries.slice(0, 8).map((entry) => {
+        {entries.slice(0, sharedRoom ? 24 : 8).map((entry) => {
           const positions = seated.flatMap((selection, index) =>
             selection.instanceId === entry.instanceId ? [index + 1] : [],
           );
@@ -128,7 +182,10 @@ export function DraftAgentRoster({
               >
                 <AgentAvatar size="md" entry={entry} />
                 <span className="flex min-w-0 flex-col leading-tight">
-                  <span className="truncate text-sm font-semibold text-foreground">{name}</span>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-sm font-semibold text-foreground">{name}</span>
+                    {entry.owner ? <AgentOwnerBadge owner={entry.owner} size="xs" /> : null}
+                  </span>
                   <span className="truncate text-2xs text-muted-foreground tabular-nums">
                     {positions.length > 1
                       ? gt`${{ count: positions.length }} models`

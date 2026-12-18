@@ -3549,6 +3549,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 />
               }
               onNewThread={handleNewThreadClick}
+              onSharedDraft={async () => {
+                if (isMobile) setOpenMobile(false);
+                if (
+                  primaryEnvironmentId &&
+                  scratchWorkspaceRootFor(primaryEnvironmentId) !== null
+                ) {
+                  await startScratchThread(primaryEnvironmentId);
+                } else {
+                  await startNewThreadFromContext({
+                    activeDraftThread: newThreadContext.activeDraftThread,
+                    activeThread: newThreadContext.activeThread ?? undefined,
+                    defaultProjectRef: newThreadContext.defaultProjectRef,
+                    handleNewThread,
+                  });
+                }
+              }}
               newThreadDisabled={false}
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}

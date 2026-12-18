@@ -76,6 +76,8 @@ import {
 } from "../../providerInstances";
 import { providerModelKey, sortProviderModelItems } from "../../modelOrdering";
 import { hasRuntimeModelCatalog } from "../../providerModels";
+import type { RoomAgentOwner } from "../../sharedRooms/sharedRoomIdentity";
+import { AgentOwnerBadge } from "./AgentOwnerBadge";
 
 type ModelPickerItem = {
   slug: string;
@@ -89,6 +91,7 @@ type ModelPickerItem = {
   instanceAccentColor?: string | undefined;
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
+  owner?: RoomAgentOwner | undefined;
   continuationGroupKey?: string | undefined;
   isLegacy?: boolean | undefined;
   isUnavailable?: boolean | undefined;
@@ -629,6 +632,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           ...(entry.accentColor ? { instanceAccentColor: entry.accentColor } : {}),
           ...(entry.acpRegistryAgentId ? { acpRegistryAgentId: entry.acpRegistryAgentId } : {}),
           ...(entry.acpRegistryIconUrl ? { acpRegistryIconUrl: entry.acpRegistryIconUrl } : {}),
+          ...(entry.owner ? { owner: entry.owner } : {}),
           ...(entry.continuationGroupKey
             ? { continuationGroupKey: entry.continuationGroupKey }
             : {}),
@@ -1155,6 +1159,17 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onTouchStart={(e) => e.stopPropagation()}
             />
 
+            {selectedInstanceId !== "favorites" &&
+            !isSearching &&
+            entryByInstanceId.get(selectedInstanceId)?.owner ? (
+              <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5 text-xs">
+                <span className="min-w-0 truncate font-medium text-foreground">
+                  {entryByInstanceId.get(selectedInstanceId)?.displayName}
+                </span>
+                <AgentOwnerBadge owner={entryByInstanceId.get(selectedInstanceId)!.owner!} />
+              </div>
+            ) : null}
+
             <ModelPickerList
               listRef={modelListRef}
               itemKeys={filteredItemKeys}
@@ -1241,6 +1256,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     providerAccentColor={model.instanceAccentColor}
                     acpRegistryAgentId={model.acpRegistryAgentId}
                     acpRegistryIconUrl={model.acpRegistryIconUrl}
+                    owner={model.owner}
                     isFavorite={favoritesSet.has(providerModelKey(model.instanceId, model.slug))}
                     isSelected={
                       selectedModelKeys !== undefined

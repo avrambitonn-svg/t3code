@@ -25,6 +25,7 @@ import ChatMarkdown from "../ChatMarkdown";
 import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPopup, DialogTitle } from "../ui/dialog";
 import { AgentAvatar } from "./AgentAvatar";
+import { AgentOwnerBadge } from "./AgentOwnerBadge";
 import { getTriggerDisplayModelName } from "./providerIconUtils";
 import { parseRoomTurn, speakerColor, stripRoomSummaryMark } from "./roomProtocol";
 
@@ -149,8 +150,13 @@ function RoomCompareColumns({
           <header className="flex items-center gap-2.5 border-b border-border px-3 py-2.5">
             {answer.entry ? <AgentAvatar size="md" entry={answer.entry} /> : null}
             <span className="flex min-w-0 flex-1 flex-col leading-tight">
-              <span className="truncate text-sm font-semibold text-(--speaker-color)">
-                {answer.modelName}
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate text-sm font-semibold text-(--speaker-color)">
+                  {answer.modelName}
+                </span>
+                {answer.entry?.owner ? (
+                  <AgentOwnerBadge owner={answer.entry.owner} size="xs" />
+                ) : null}
               </span>
               <span className="truncate text-2xs text-muted-foreground">{answer.providerName}</span>
             </span>

@@ -63,7 +63,9 @@ import {
   derivePendingUserInputs,
   type PendingUserInput,
 } from "../../session-logic";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { readEnvironmentScope } from "../../state/session";
+import { resolveSharedRoomRequestEnvironment } from "../../sharedRooms/sharedRoomProjection";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -366,7 +368,16 @@ export function usePendingThreadRequests(input: {
     decision: ProviderApprovalDecision,
     feedback?: string,
   ) => {
-    if (!activeThreadId || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
+    const targetEnvironmentId = activeThreadId
+      ? resolveSharedRoomRequestEnvironment(
+          scopeThreadRef(environmentId, activeThreadId),
+          requestId,
+        )
+      : environmentId;
+    if (
+      !activeThreadId ||
+      !readEnvironmentScope(targetEnvironmentId, AuthOrchestrationOperateScope)
+    )
       return;
     if (
       pendingApprovals.find((approval) => approval.requestId === requestId)?.responseCapability !==
@@ -378,7 +389,7 @@ export function usePendingThreadRequests(input: {
       existing.includes(requestId) ? existing : [...existing, requestId],
     );
     const result = await respondToThreadApproval({
-      environmentId,
+      environmentId: targetEnvironmentId,
       input: {
         threadId: activeThreadId,
         requestId,
@@ -402,7 +413,16 @@ export function usePendingThreadRequests(input: {
     requestId: RuntimeRequestId,
     answers: Record<string, unknown>,
   ) => {
-    if (!activeThreadId || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
+    const targetEnvironmentId = activeThreadId
+      ? resolveSharedRoomRequestEnvironment(
+          scopeThreadRef(environmentId, activeThreadId),
+          requestId,
+        )
+      : environmentId;
+    if (
+      !activeThreadId ||
+      !readEnvironmentScope(targetEnvironmentId, AuthOrchestrationOperateScope)
+    )
       return;
     const pendingInput = pendingUserInputs.find((input) => input.requestId === requestId);
     if (!pendingInput || pendingInput.responseCapability === "not_resumable") return;
@@ -484,7 +504,7 @@ export function usePendingThreadRequests(input: {
         return;
       }
       const result = await respondToThreadUserInput({
-        environmentId,
+        environmentId: targetEnvironmentId,
         input: {
           threadId: activeThreadId,
           requestId,
@@ -511,12 +531,16 @@ export function usePendingThreadRequests(input: {
 
   const onDismissUserInput = async (requestId: RuntimeRequestId) => {
     if (!activeThreadId) return;
+    const targetEnvironmentId = resolveSharedRoomRequestEnvironment(
+      scopeThreadRef(environmentId, activeThreadId),
+      requestId,
+    );
 
     setRespondingUserInputRequestIds((existing) =>
       existing.includes(requestId) ? existing : [...existing, requestId],
     );
     const result = await dismissThreadUserInput({
-      environmentId,
+      environmentId: targetEnvironmentId,
       input: { threadId: activeThreadId, requestId },
     });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {

@@ -17,6 +17,7 @@ import { useQuietThreadProjection } from "../../state/entities";
 import { Switch } from "../ui/switch";
 import { ComposerSeatOptions } from "./ComposerModelEffort";
 import { resolveSeatTraitsInput } from "./composerProviderState";
+import { AgentOwnerBadge } from "./AgentOwnerBadge";
 import { roundTableSpeakerLabel } from "./chatViewSend";
 import type { ModelEsque } from "./providerIconUtils";
 import { roomRoleForSeat, speakerColor } from "./roomProtocol";

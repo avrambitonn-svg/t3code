@@ -285,7 +285,7 @@ export function DraftHeroHeadline({
         </p>
       )}
       {rosterEnvironmentId && roster ? (
-        <DraftAgentRoster environmentId={rosterEnvironmentId} controls={roster} />
+        <DraftAgentRoster environmentId={rosterEnvironmentId} draftId={draftId} controls={roster} />
       ) : null}
       <VibePrayerBanner />
     </div>

@@ -19,9 +19,11 @@ import {
   deriveProviderInstanceEntries,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
+import { useRoomAwareProviderEntries } from "../../sharedRooms/sharedRoomProviders";
 import { useTimelineVisibleTurnItems } from "../../state/entities";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { AgentAvatar } from "./AgentAvatar";
+import { AgentOwnerBadge } from "./AgentOwnerBadge";
 import { getTriggerDisplayModelName } from "./providerIconUtils";
 import { speakerColor, type RoomTurn } from "./roomProtocol";
 import { TimelineRowActivityCtx, TimelineRowCtx } from "./timelineRowContext";
@@ -47,7 +49,9 @@ export function useProviderEntries(
 /** Who spoke in a run: its provider, its model and the color that provider speaks in. */
 export function useRunSpeaker(runId: RunId | null | undefined): RunSpeaker | null {
   const ctx = use(TimelineRowCtx);
-  const entries = useProviderEntries(ctx.activeThreadEnvironmentId);
+  const entries = useRoomAwareProviderEntries(ctx.activeThreadEnvironmentId, {
+    threadId: ctx.threadRef?.threadId ?? null,
+  });
   const run = runId ? ctx.runs.find((candidate) => candidate.id === runId) : undefined;
   if (!run) return null;
   const entry = entries.find((candidate) => candidate.instanceId === run.providerInstanceId);
@@ -185,6 +189,7 @@ export function SpeakerTag({
             accentColor: speaker.entry?.accentColor,
             acpRegistryAgentId: speaker.entry?.acpRegistryAgentId,
             acpRegistryIconUrl: speaker.entry?.acpRegistryIconUrl,
+            owner: ActionIcon ? undefined : speaker.entry?.owner,
           }}
         />
         {ActionIcon ? (
@@ -198,8 +203,11 @@ export function SpeakerTag({
         ) : null}
       </span>
       <span className="flex min-w-0 flex-col leading-tight">
-        <span className="truncate text-sm font-semibold text-(--speaker-color)">
-          {speaker.modelName}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-sm font-semibold text-(--speaker-color)">
+            {speaker.modelName}
+          </span>
+          {speaker.entry?.owner ? <AgentOwnerBadge owner={speaker.entry.owner} size="xs" /> : null}
         </span>
         <span className="truncate text-2xs text-muted-foreground">
           {action ? (

@@ -269,6 +269,12 @@ import {
   resolveProjectDefaultProviderModelSelection,
   shouldShowInstanceBadge,
 } from "../providerInstances";
+import { resolveSharedRoomRunEnvironment } from "../sharedRooms/sharedRoomProjection";
+import {
+  buildSharedRoomProviderEntries,
+  stopSharedRoomSequence,
+} from "../sharedRooms/sharedRoomProviders";
+import { findSharedRoomForTarget, useSharedRoomStore } from "../sharedRooms/sharedRoomStore";
 import {
   useClientSettings,
   useClientSettingsHydrated,
@@ -364,6 +370,8 @@ import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
+import { AIWorkspace } from "../sharedRooms/AIWorkspace";
+import { PeoplePanel } from "../sharedRooms/PeoplePanel";
 import { ChatHeader } from "./chat/ChatHeader";
 import { useSideChat } from "./chat/useSideChat";
 import { quoteCitationToOpenSideChat, useOpenSideChats } from "./chat/openSideChats";
@@ -1585,12 +1593,55 @@ export default function ChatView(props: ChatViewProps) {
         worktreePath: activeThread?.worktreePath ?? null,
       })
     : null;
-  const providerStatuses = resolveProvidersForCwd(
+  const rawLocalProviderStatuses = resolveProvidersForCwd(
     (providerEnvironmentId === undefined
       ? undefined
       : providersByEnvironment.get(providerEnvironmentId)) ?? EMPTY_PROVIDERS,
     gitCwd,
   );
+  const sharedRoomsById = useSharedRoomStore((store) => store.roomsById);
+  const sharedSelfUsername = useSharedRoomStore((store) => store.selfUsername);
+  const sharedSelfColor = useSharedRoomStore((store) => store.selfColor);
+  const sharedFriendProfiles = useSharedRoomStore((store) => store.friendProfiles);
+  const activeSharedRoom = findSharedRoomForTarget(sharedRoomsById, {
+    threadId: serverThread?.id ?? threadId,
+    draftId,
+  });
+  const localProviderInstanceEntries = providerInstanceEntriesFor(
+    rawLocalProviderStatuses,
+    settings,
+    activeProject?.id ?? null,
+  );
+  const sharedRoomProviderBundle = (() => {
+    if (!activeSharedRoom) {
+      return {
+        entries: localProviderInstanceEntries,
+        providerStatuses: rawLocalProviderStatuses,
+      };
+    }
+    const settingsByEnvironment = new Map(
+      environments.flatMap((env) =>
+        env.serverConfig?.settings ? [[env.environmentId, env.serverConfig.settings] as const] : [],
+      ),
+    );
+    const environmentLabels = new Map(
+      environments.map((env) => [env.environmentId, env.label] as const),
+    );
+    return buildSharedRoomProviderEntries({
+      hostEnvironmentId: environmentId,
+      room: activeSharedRoom,
+      localEntries: localProviderInstanceEntries,
+      providersByEnvironment,
+      settingsByEnvironment,
+      environmentLabels,
+      primaryEnvironmentId: primaryEnvironment?.environmentId ?? null,
+      selfUsername: sharedSelfUsername,
+      selfColor: sharedSelfColor,
+      friendProfiles: sharedFriendProfiles,
+      localProjectId: activeProject?.id ?? null,
+    });
+  })();
+  const providerStatuses = sharedRoomProviderBundle.providerStatuses;
   const composerModelSelectionApplies = draftModelSelectionApplies(
     { modelSelectionExplicit: composerModelSelectionExplicit },
     threadHasStarted(activeThread),
@@ -1600,13 +1651,17 @@ export default function ChatView(props: ChatViewProps) {
     activeThread?.modelSelection.instanceId ??
     activeProjectDefaultModelSelection?.instanceId ??
     null;
-  const lockedProvider = deriveLockedProvider({
-    thread: activeThread,
-    selectedProvider: selectedProviderByThreadId,
-    threadProvider,
-    providers: providerStatuses,
-  });
-  const modelPickerLockedProvider = supportsProviderSwitchingViaHandoff ? null : lockedProvider;
+  const lockedProvider =
+    activeSharedRoom !== null
+      ? null
+      : deriveLockedProvider({
+          thread: activeThread,
+          selectedProvider: selectedProviderByThreadId,
+          threadProvider,
+          providers: providerStatuses,
+        });
+  const modelPickerLockedProvider =
+    activeSharedRoom !== null || supportsProviderSwitchingViaHandoff ? null : lockedProvider;
   const pullRequestsCapabilityKnown = serverConfig !== null;
   const supportsPullRequests = serverConfig !== null;
   const attachmentEnvironmentConfig = environmentById.get(environmentId)?.serverConfig ?? null;
@@ -1661,11 +1716,7 @@ export default function ChatView(props: ChatViewProps) {
     automaticEnvironment,
     autoUpdateEnvironments,
   });
-  const providerInstanceEntries = providerInstanceEntriesFor(
-    providerStatuses,
-    settings,
-    activeProject?.id ?? null,
-  );
+  const providerInstanceEntries = sharedRoomProviderBundle.entries;
   // A delegated room is already queued by the server. Restore its picker without sending again.
   const delegatedRoom =
     parentSubagentThreadId !== null &&
@@ -1741,7 +1792,10 @@ export default function ChatView(props: ChatViewProps) {
       activeProjectDefaultModelSelection?.instanceId,
     ],
     lockedProvider,
-    lockedInstanceId: activeRuntime?.providerInstanceId ?? activeThreadModelInstanceId,
+    lockedInstanceId:
+      activeSharedRoom !== null
+        ? undefined
+        : (activeRuntime?.providerInstanceId ?? activeThreadModelInstanceId),
   });
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
@@ -2309,18 +2363,24 @@ export default function ChatView(props: ChatViewProps) {
   const canInterruptRunningThread =
     canOperateThread && deriveCanInterruptRunningThread(activeThread !== undefined, activeRuntime);
   const onInterrupt = async () => {
-    if (
-      !activeThread ||
-      !readEnvironmentScope(activeThread.environmentId, AuthOrchestrationOperateScope)
-    )
+    if (!activeThread) return;
+    const hostRef = scopeThreadRef(environmentId, activeThread.id);
+    const targetEnvironmentId = resolveSharedRoomRunEnvironment(
+      hostRef,
+      activeRuntime?.activeRunId ?? null,
+    );
+    if (!readEnvironmentScope(targetEnvironmentId, AuthOrchestrationOperateScope)) return;
+    if (activeSharedRoom !== null) {
+      await stopSharedRoomSequence(hostRef, { interrupt: true });
       return;
+    }
     // Both commands use the thread's serial lane. Schedule Stop immediately
     // behind cancellation even if a queue command fails.
     const draining = stopRoomDebate(scopeThreadRef(environmentId, activeThread.id), {
       userStop: true,
     });
     const result = await interruptThreadTurn({
-      environmentId,
+      environmentId: targetEnvironmentId,
       input: { threadId: activeThread.id },
     });
     await draining;
@@ -4162,6 +4222,18 @@ export default function ChatView(props: ChatViewProps) {
         )}
 
         <div className="relative flex min-h-0 min-w-0 flex-1">
+          {activeSharedRoom &&
+          !embedded &&
+          activeProject &&
+          activeProject.environmentId === primaryEnvironment?.environmentId ? (
+            <AIWorkspace
+              key={activeSharedRoom.roomId}
+              room={activeSharedRoom}
+              environmentId={activeProject.environmentId}
+              projectId={activeProject.id}
+              providers={localProviderInstanceEntries}
+            />
+          ) : null}
           <ThreadFindCanvas
             findOptions={{
               skills: timelineSkills,
@@ -4388,8 +4460,9 @@ export default function ChatView(props: ChatViewProps) {
                               draftModelResolution?.selection ??
                               null,
                             multiple:
+                              activeSharedRoom !== null ||
                               serverConfig?.environment.capabilities.requiredWorktreeBootstrap ===
-                              true,
+                                true,
                             onChange: setMultipleModelSelectionsStable,
                             onSelect: onProviderModelSelectStable,
                           }}
@@ -4444,6 +4517,7 @@ export default function ChatView(props: ChatViewProps) {
                                 reportedModelSelection={reportedModelSelection}
                                 multipleModelSelections={multipleModelSelections}
                                 supportsMultipleModels={
+                                  activeSharedRoom !== null ||
                                   serverConfig?.environment.capabilities
                                     .requiredWorktreeBootstrap === true
                                 }
@@ -4828,6 +4902,13 @@ export default function ChatView(props: ChatViewProps) {
         ) : null}
       </div>
 
+      {activeSharedRoom && !embedded && !rightPanelMaximized ? (
+        <PeoplePanel
+          key={activeSharedRoom.roomId}
+          room={activeSharedRoom}
+          lastReply={serverProjection?.messages.findLast((m) => m.role === "assistant")?.text}
+        />
+      ) : null}
       {rightPanelPresent && activeThreadRef && !embedded ? (
         <ChatRightPanel
           ref={rightPanelTabsRef}
