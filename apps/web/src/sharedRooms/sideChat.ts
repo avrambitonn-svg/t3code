@@ -112,6 +112,9 @@ const rooms = create<Record<string, SideChat>>(() => ({}));
 export const readChat = (id: string) => rooms.getState()[id] ?? initial;
 const change = (id: string, delta: Partial<SideChat>) =>
   rooms.setState({ [id]: { ...readChat(id), ...delta } });
+export function useSharedBoardOpen(id: string | undefined) {
+  return rooms((state) => (id ? (state[id]?.board ?? false) : false));
+}
 export function useSideChat(id: string) {
   return rooms((state) => state[id] ?? initial);
 }
