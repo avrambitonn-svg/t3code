@@ -1,3 +1,4 @@
+import { RoomHistory } from "../../sharedRooms/RoomHistory";
 import { BoardButton } from "../../sharedRooms/AIWorkspace";
 import { PeopleButton } from "../../sharedRooms/PeoplePanel";
 import {
@@ -597,6 +598,14 @@ function SharedRoomDialog({
             </DialogHeader>
             <DialogPanel>
               <div className="space-y-4">
+                {targetDraftId && targetThreadId ? (
+                  <RoomHistory
+                    open={async () => {
+                      onClose();
+                      return { draftId: targetDraftId, threadId: targetThreadId };
+                    }}
+                  />
+                ) : null}
                 <label className="block text-sm">
                   השם שלך
                   <Input
