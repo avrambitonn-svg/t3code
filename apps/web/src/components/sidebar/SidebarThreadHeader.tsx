@@ -27,12 +27,13 @@ import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuItemLabel, MenuSeparator } 
 import { textDirection } from "~/textDirection";
 import { SidebarArtifactLibrary } from "./SidebarArtifactLibrary";
 import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
+import type { DraftId } from "../../composerDraftStore";
 import { useSharedRoomStore } from "../../sharedRooms/sharedRoomStore";
 
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
   projectScope: ReactNode;
-  onSharedDraft: () => Promise<void>;
+  onSharedDraft: () => Promise<DraftId | null>;
   onNewThread: (event: ReactMouseEvent) => void;
   newThreadDisabled: boolean;
   newThreadShortcutLabel: string | null | undefined;
@@ -109,8 +110,8 @@ export function SidebarThreadHeader({
       <SidebarNavRow
         label="שיחה משותפת"
         onClick={async () => {
-          await onSharedDraft();
-          openSharedRoomDialog({ tab: "room" });
+          const draftId = await onSharedDraft();
+          if (draftId) openSharedRoomDialog({ tab: "room", draftId });
         }}
       >
         <UsersRoundIcon />

@@ -242,6 +242,11 @@
   ],
   "packageOverrides": [
     {
+      "name": "paho-mqtt",
+      "version": "1.1.0",
+      "noticeFile": "apps/web/src/sharedRooms/LICENSE.paho"
+    },
+    {
       "name": "entities",
       "version": "8.1.0",
       "license": "BSD-2-Clause",

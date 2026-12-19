@@ -3461,7 +3461,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       )
     : null;
 
-  const { scratchEnvironmentId, scratchWorkspaceRootFor, startScratchThread } = useScratchProject();
+  const { scratchEnvironmentId, scratchWorkspaceRootFor, startScratchThread, openScratchProject } =
+    useScratchProject();
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
     // A new chat runs on a connected remote machine when there is one; this computer otherwise.
     const remoteTarget =
@@ -3551,19 +3552,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onNewThread={handleNewThreadClick}
               onSharedDraft={async () => {
                 if (isMobile) setOpenMobile(false);
-                if (
-                  primaryEnvironmentId &&
+                if (!primaryEnvironmentId) return null;
+                const scratch =
                   scratchWorkspaceRootFor(primaryEnvironmentId) !== null
-                ) {
-                  await startScratchThread(primaryEnvironmentId);
-                } else {
-                  await startNewThreadFromContext({
-                    activeDraftThread: newThreadContext.activeDraftThread,
-                    activeThread: newThreadContext.activeThread ?? undefined,
-                    defaultProjectRef: newThreadContext.defaultProjectRef,
-                    handleNewThread,
-                  });
-                }
+                    ? await openScratchProject(primaryEnvironmentId)
+                    : null;
+                const target = scratch
+                  ? scopeProjectRef(scratch.environmentId, scratch.id)
+                  : newThreadContext.defaultProjectRef;
+                if (!target || target.environmentId !== primaryEnvironmentId) return null;
+                const opened = await handleNewThread(target, { freshSharedDraft: true });
+                return opened?.draftId ?? null;
               }}
               newThreadDisabled={false}
               newThreadShortcutLabel={newThreadShortcutLabel}

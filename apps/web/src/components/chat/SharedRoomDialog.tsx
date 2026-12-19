@@ -340,15 +340,19 @@ function SharedRoomDialog({
     });
   };
 
-  const quick = (join: boolean) => {
+  const quick = (join: boolean, relay = true) => {
+    if (!selfUsername.trim()) {
+      setQuickError("כתבו את השם שיופיע לצד המודל שלכם.");
+      return;
+    }
     if (join && !validCode(quickCode)) {
-      setQuickError("הדביקו את הקוד המלא שקיבלתם מהחבר, שמתחיל ב־YH-");
+      setQuickError("הדביקו את הקוד המלא שקיבלתם מהחבר, שמתחיל ב־YR- או YH-");
       return;
     }
     const room = existingRoom ?? saveRoom();
     if (!room) return;
     showChat(room.roomId, true);
-    void pairChat(room.roomId, join ? quickCode : undefined);
+    void pairChat(room.roomId, join ? quickCode : undefined, relay);
     onClose();
   };
   const handleSaveAndClose = () => {
@@ -599,10 +603,17 @@ function SharedRoomDialog({
                 <div className="rounded-xl border border-border p-4 space-y-2">
                   <strong>הזמנת חבר</strong>
                   <p className="text-xs text-muted-foreground">
-                    צרו קוד, העתיקו אותו מהצ׳אט הצדדי ושלחו לחבר.
+                    לרשתות שונות בחרו חיבור דרך האינטרנט. שלחו את הקוד מהצ׳אט הצדדי לחבר בלבד.
                   </p>
                   <Button disabled={!targetThreadId} onClick={() => quick(false)}>
-                    יצירת קוד הזמנה
+                    יצירת קוד דרך האינטרנט
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={!targetThreadId}
+                    onClick={() => quick(false, false)}
+                  >
+                    חיבור ישיר (PeerJS)
                   </Button>
                 </div>
                 <div className="rounded-xl border border-border p-4 space-y-2">
@@ -611,7 +622,7 @@ function SharedRoomDialog({
                     dir="ltr"
                     value={quickCode}
                     onChange={(e) => setQuickCode(e.target.value)}
-                    placeholder="YH-…"
+                    placeholder="YR-… / YH-…"
                   />
                   <Button
                     disabled={!targetThreadId || !quickCode.trim()}
@@ -622,8 +633,9 @@ function SharedRoomDialog({
                 </div>
                 {quickError ? <p role="alert">{quickError}</p> : null}
                 <p className="text-xs text-muted-foreground">
-                  החיבור נעזר בשירות PeerJS. דיוני המודלים נשמרים גם בשיחות המקומיות. צ׳אט החברים
-                  נשמר בזיכרון עד לרענון. שתפו את הקוד רק עם החבר.
+                  קוד YR מעביר תוכן מוצפן דרך שירות EMQX הציבורי. השירות רואה נתוני חיבור. קוד YH
+                  מיועד לחיבור ישיר. דיוני המודלים נשמרים גם בשיחות המקומיות. צ׳אט החברים נשמר
+                  בזיכרון עד לרענון. שתפו את הקוד רק עם החבר.
                 </p>
               </div>
             </DialogPanel>

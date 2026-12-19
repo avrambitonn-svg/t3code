@@ -1,7 +1,6 @@
 import type { EnvironmentId, ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT } from "gt-react";
-import { UserPlusIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 
 import type { DraftId } from "../../composerDraftStore";
@@ -17,7 +16,6 @@ import {
 } from "../../sharedRooms/sharedRoomStore";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { cn } from "~/lib/utils";
-import { Button } from "../ui/button";
 import { AgentAvatar } from "./AgentAvatar";
 import { AgentOwnerBadge, SharedRoomMemberStack } from "./AgentOwnerBadge";
 import { speakerColor } from "./roomProtocol";
@@ -49,7 +47,6 @@ export function DraftAgentRoster({
   const gt = useGT();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments } = useEnvironments();
-  const openSharedRoomDialog = useSharedRoomStore((state) => state.openDialog);
   const roomsById = useSharedRoomStore((state) => state.roomsById);
   const selfUsername = useSharedRoomStore((state) => state.selfUsername);
   const selfColor = useSharedRoomStore((state) => state.selfColor);
@@ -117,25 +114,9 @@ export function DraftAgentRoster({
             <T>Who answers this chat?</T>
           )}
         </p>
-        <Button
-          type="button"
-          size="xs"
-          variant={sharedRoom ? "secondary" : "outline"}
-          onClick={() =>
-            openSharedRoomDialog({
-              tab: "room",
-              draftId,
-              defaultEnvironmentId: environmentId,
-            })
-          }
-        >
-          {roomMembers.length > 0 ? (
-            <SharedRoomMemberStack members={roomMembers} size="xs" />
-          ) : (
-            <UserPlusIcon className="size-3" />
-          )}
-          {sharedRoom ? sharedRoom.title : <T>Shared room with friends</T>}
-        </Button>
+        {sharedRoom && roomMembers.length > 0 ? (
+          <SharedRoomMemberStack members={roomMembers} size="xs" />
+        ) : null}
       </div>
       <ul
         aria-label={gt`Agents in this chat`}

@@ -6,7 +6,15 @@ import { type ProviderInstanceEntry, isProviderInstancePickerReady } from "../pr
 import ChatMarkdown from "../components/ChatMarkdown";
 import { Button } from "../components/ui/button";
 import { useSharedRoomStore, type SharedRoomRecord } from "./sharedRoomStore";
-import { useSideChat, seatModel, takeTurn, showChat, toggleBoard, type Seat } from "./sideChat";
+import {
+  useSideChat,
+  allowReplies,
+  seatModel,
+  takeTurn,
+  showChat,
+  toggleBoard,
+  type Seat,
+} from "./sideChat";
 import { runRoomModel } from "./runRoomModel";
 
 export function BoardButton({ id }: { id: string }) {
@@ -84,6 +92,12 @@ export function AIWorkspace({
   useEffect(() => {
     if (chat.board && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [chat.transcript, chat.board]);
+  useEffect(() => {
+    if (!chat.board) return;
+    return () => {
+      void allowReplies(id, null);
+    };
+  }, [id, chat.board, projectId, environmentId]);
   if (!chat.board) return null;
   const online = chat.phase === "online",
     busy = chat.busy || chat.remoteBusy;
@@ -143,6 +157,43 @@ export function AIWorkspace({
             צ׳אט חברים
           </Button>
         </div>
+        {online ? (
+          <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+            <span className="text-teal-600 dark:text-teal-300">● מחוברים לחדר</span>
+            <Button
+              size="sm"
+              variant={chat.remaining ? "secondary" : "outline"}
+              disabled={!chat.remaining && (!chat.seat || !selected || !projectId || busy)}
+              onClick={() => {
+                if (chat.remaining) void allowReplies(id, null);
+                else if (selected && projectId)
+                  void allowReplies(id, (text) =>
+                    runRoomModel(environmentId, projectId, selected.selection, text),
+                  );
+              }}
+            >
+              {chat.remaining
+                ? "עצירת מענה אוטומטי (" + chat.remaining + " נותרו)"
+                : "אישור מענה אוטומטי ל־10 הודעות של החבר"}
+            </Button>
+            <span>
+              {chat.remoteAuto ? "המודל של החבר יגיב אוטומטית" : "החבר טרם אישר מענה אוטומטי"}
+            </span>
+            <p className="w-full text-muted-foreground">
+              אישור מפעיל את הסוכן המקומי גם על הודעות החבר ומשתמש במכסת החשבון שלך. התשובות
+              משותפות. הפעילו רק עם אדם מהימן.
+            </p>
+          </div>
+        ) : (
+          <p className="mt-3 text-sm" role="status">
+            {chat.error ||
+              (chat.phase === "waiting"
+                ? "ממתינים לחבר. העתיקו את הקוד מהצ׳אט הצדדי."
+                : chat.phase === "connecting"
+                  ? "מתחברים לחדר…"
+                  : "החדר מנותק")}
+          </p>
+        )}
       </div>
       <div ref={list} role="log" dir="ltr" className="min-h-0 flex-1 overflow-y-auto p-5">
         {!chat.transcript.length ? (
@@ -154,7 +205,7 @@ export function AIWorkspace({
                 ? "התחברו בקוד ההזמנה בצ׳אט הצדדי. אחרי החיבור כל אחד בוחר את המודל שלו."
                 : !options.length
                   ? "יש לחבר ספק AI בחשבון המקומי כדי לבחור מודל."
-                  : "בחרו מודל בכל מחשב. אחד מכם שולח שאלה, והשני לוחץ על ״הגב עם המודל שלי״ כדי שהמודל שלו יקרא את התשובה וימשיך את הדיון."}
+                  : "בחרו מודל בכל מחשב ואשרו מענה אוטומטי בשני הצדדים. כל אחד מכם יכול לכתוב כאן. המודל של הכותב עונה ראשון, והמודל השני קורא ומגיב."}
             </p>
           </div>
         ) : null}
@@ -224,7 +275,9 @@ export function AIWorkspace({
               {busy
                 ? "ממתינים לתשובה…"
                 : draft.trim() || !chat.transcript.length
-                  ? "שליחה למודל שלי"
+                  ? chat.remoteAuto
+                    ? "שליחה לשני המודלים"
+                    : "שליחה למודל שלי"
                   : "הגב עם המודל שלי"}
             </Button>
           </div>

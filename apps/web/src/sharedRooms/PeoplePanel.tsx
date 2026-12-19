@@ -84,16 +84,21 @@ export function PeoplePanel({
             {chat.phase === "idle" ? (
               <>
                 <p>אחד מכם יוצר קוד ושולח אותו לחבר. החבר מדביק את הקוד ולוחץ על חיבור.</p>
-                <p>שירות PeerJS מסייע ליצור את החיבור. כל אחד מכם נשאר במחשב שלו.</p>
+                <p>
+                  קוד YR לרשתות שונות מעביר תוכן מוצפן דרך שירות EMQX הציבורי שרואה נתוני חיבור.
+                </p>
+                <Button size="sm" onClick={() => void pairChat(id, undefined, true)}>
+                  יצירת קוד דרך האינטרנט
+                </Button>{" "}
                 <Button size="sm" onClick={() => void pairChat(id)}>
-                  יצירת קוד הזמנה
+                  חיבור ישיר (PeerJS)
                 </Button>
                 <div className="flex gap-1">
                   <input
                     className="min-w-0 flex-1 rounded-md border border-border bg-background p-2"
                     dir="ltr"
                     value={code}
-                    placeholder="YH-…"
+                    placeholder="YR-… / YH-…"
                     onChange={(e) => setCode(e.target.value)}
                   />
                   <Button size="sm" disabled={!code.trim()} onClick={() => void pairChat(id, code)}>

@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { EnvironmentId, ProjectId, RuntimeMode } from "@t3tools/contracts";
 
+const roomDraft = vi.hoisted(() => ({ id: "" }));
+vi.mock("../sharedRooms/sharedRoomStore", () => ({
+  useSharedRoomStore: { getState: () => ({ roomsById: {} }) },
+  findSharedRoomForTarget: (_: unknown, draft: { draftId: string }) =>
+    draft.draftId === roomDraft.id ? {} : null,
+}));
+
 const testState = vi.hoisted(() => {
   type ProjectFile = { readonly defaultThreadEnvMode?: "local" | "worktree" } | null;
   let completeProjectFileRead: (value: ProjectFile) => void = () => undefined;
@@ -374,6 +381,19 @@ describe("useNewThreadHandler with a thread group", () => {
     );
     const written = testState.draftStore.setLogicalProjectDraftThreadId.mock.lastCall?.[3];
     expect(written?.group).toEqual(reuses ? undefined : ask);
+  });
+  it("keeps New and shared conversations in separate empty drafts", async () => {
+    for (const fromRoom of [true, false]) {
+      testState.reset(null);
+      testState.openEmptyDraft("draft-open", undefined);
+      roomDraft.id = fromRoom ? "draft-open" : "";
+      try {
+        const opened = await useNewThreadHandler()(projectRef, { freshSharedDraft: !fromRoom });
+        expect(opened?.draftId).toBe("draft-delayed");
+      } finally {
+        roomDraft.id = "";
+      }
+    }
   });
 });
 

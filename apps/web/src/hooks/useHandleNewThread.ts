@@ -1,3 +1,4 @@
+import { findSharedRoomForTarget, useSharedRoomStore } from "../sharedRooms/sharedRoomStore";
 import {
   scopedProjectKey,
   scopeProjectRef,
@@ -112,6 +113,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
       replace?: boolean;
+      freshSharedDraft?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
       /**
@@ -288,8 +290,13 @@ export function createNewThreadHandler(router: AnyRouter) {
     if (storedDraftThreadRef && reusableStoredDraftThread === null) {
       markPromotedDraftThreadByRef(storedDraftThreadRef);
     }
+    // Room messages live outside the composer. A blank composer can still be an active room.
+    const canReuseDraft = (draft: { draftId: DraftId; threadId: ThreadId }) =>
+      !options?.freshSharedDraft &&
+      !findSharedRoomForTarget(useSharedRoomStore.getState().roomsById, draft);
     const emptyStoredDraftThread =
       reusableStoredDraftThread &&
+      canReuseDraft(reusableStoredDraftThread) &&
       !composerDraftHasUserContent(getComposerDraft(reusableStoredDraftThread.draftId))
         ? reusableStoredDraftThread
         : null;
@@ -380,6 +387,10 @@ export function createNewThreadHandler(router: AnyRouter) {
     if (
       latestActiveDraftThread &&
       currentRouteTarget?.kind === "draft" &&
+      canReuseDraft({
+        draftId: currentRouteTarget.draftId,
+        threadId: latestActiveDraftThread.threadId,
+      }) &&
       latestActiveDraftThread.logicalProjectKey === logicalProjectKey &&
       // An open group draft stays that group's draft; an ordinary draft does not become one.
       latestActiveDraftThread.group?.id === group?.id &&
