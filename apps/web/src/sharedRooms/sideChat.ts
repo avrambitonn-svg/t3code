@@ -2,13 +2,42 @@ import { create } from "zustand";
 import type { DataConnection, Peer } from "peerjs";
 
 type Line = { name: string; text: string; mine: boolean; time: number };
-export type Seat = { name: string; model: string };
+export const roles = {
+  general: "דיון",
+  research: "מחקר",
+  design: "תכנון",
+  review: "ביקורת",
+  merge: "איחוד",
+};
+type Role = keyof typeof roles;
+export type Seat = { name: string; model: string; role?: Role };
+export type TeamSeat = Seat & { key: string };
+type Runner = (context: string, seat: TeamSeat) => Promise<string>;
+const briefs: Record<Role, string> = {
+  general: "Add one useful contribution without repeating earlier work.",
+  research: "Separate evidence, assumptions and open questions. Never invent sources.",
+  design: "Turn the goal and previous findings into an actionable proposal with concrete steps.",
+  review: "Challenge the previous answers. Identify gaps, counterexamples and corrections.",
+  merge:
+    "Synthesize a final answer. Attribute each major point to its participant and model, distinguish agreement from unresolved disagreements and state the next action.",
+};
+function publicSeat({ name, model, role }: Seat): Seat {
+  return { name, model, ...(role ? { role } : {}) };
+}
+
 export type PublicLine = Seat & { text: string; mine: boolean; key: string; order: number };
 type SideChat = {
   board: boolean;
+  team: TeamSeat[];
+  remoteTeam: Seat[];
+  updating: boolean;
+  active: number;
+  remoteActive: number;
   seat: Seat | null;
   remote: Seat | null;
   transcript: PublicLine[];
+  start: number;
+  saveError: boolean;
   busy: boolean;
   remaining: number;
   remoteAuto: boolean;
@@ -24,9 +53,16 @@ type SideChat = {
 };
 const initial: SideChat = {
   board: false,
+  team: [],
+  remoteTeam: [],
+  updating: false,
+  active: -1,
+  remoteActive: -1,
   seat: null,
   remote: null,
   transcript: [],
+  start: 0,
+  saveError: false,
   busy: false,
   remaining: 0,
   remoteAuto: false,
@@ -50,7 +86,7 @@ export function showChat(id: string, open: boolean) {
   change(id, { open, ...(open ? { unread: 0 } : {}) });
 }
 type Link = {
-  auto?: (text: string) => Promise<string>;
+  auto?: Runner;
   pending?: string;
   relay?: AbortController;
   peer?: Peer;
@@ -59,6 +95,48 @@ type Link = {
   send?: (line: string) => Promise<void>;
 };
 const links = new Map<string, Link>();
+type History = Pick<SideChat, "lines" | "transcript">;
+let db: Promise<IDBDatabase> | undefined;
+async function historyStore() {
+  db ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open("yachad-conversations", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("history");
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return (await db).transaction("history", "readwrite").objectStore("history");
+}
+export async function restoreRoom(id: string) {
+  if (readChat(id) !== initial) return;
+  try {
+    const store = await historyStore();
+    const data = await new Promise<History | undefined>((resolve, reject) => {
+      const req = store.get(id);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    if (readChat(id) === initial)
+      change(id, { ...data, board: true, start: data?.transcript.length ?? 0 });
+  } catch {
+    change(id, { saveError: true, board: true });
+  }
+}
+export async function forgetHistory(id: string) {
+  disconnectChat(id);
+  change(id, { ...initial });
+  (await historyStore()).delete(id);
+}
+async function saveHistory(id: string) {
+  const { lines, transcript } = readChat(id);
+  try {
+    const store = await historyStore();
+    store.transaction.onabort = () => change(id, { saveError: true });
+    store.put({ lines, transcript }, id);
+  } catch {
+    change(id, { saveError: true });
+  }
+}
+
 export function disconnectChat(id: string, error = "") {
   const link = links.get(id);
   links.delete(id);
@@ -67,6 +145,12 @@ export function disconnectChat(id: string, error = "") {
   link?.peer?.destroy();
   change(id, {
     phase: "idle",
+    team: [],
+    remoteTeam: [],
+    seat: null,
+    active: -1,
+    remoteActive: -1,
+    updating: false,
     remaining: 0,
     remoteAuto: false,
     code: "",
@@ -79,9 +163,10 @@ export function disconnectChat(id: string, error = "") {
 function append(id: string, name: string, text: string, mine: boolean) {
   const room = readChat(id);
   change(id, {
-    lines: [...room.lines.slice(-299), { name, text, mine, time: Date.now() }],
+    lines: [...room.lines, { name, text, mine, time: Date.now() }],
     unread: room.unread + (mine || room.open ? 0 : 1),
   });
+  void saveHistory(id);
 }
 export async function sendChat(id: string, name: string, text: string) {
   const link = links.get(id);
@@ -99,7 +184,7 @@ export async function sendChat(id: string, name: string, text: string) {
 }
 const hex = (a: Uint8Array) => Array.from(a, (v) => v.toString(16).padStart(2, "0")).join("");
 export const validCode = (s: string) => /^Y[HR]-[a-f0-9]{32}$/.test(s.trim());
-export async function pairChat(id: string, invite?: string, relay = false) {
+export async function pairChat(id: string, invite?: string, relay = false, listen = false) {
   if (links.has(id)) return;
   const code =
     invite?.trim() ?? (relay ? "YR-" : "YH-") + hex(crypto.getRandomValues(new Uint8Array(16)));
@@ -110,7 +195,17 @@ export async function pairChat(id: string, invite?: string, relay = false) {
   const link: Link = {};
   links.set(id, link);
   const current = () => links.get(id) === link;
-  change(id, { ...initial, open: true, board: true, phase: "connecting" });
+  const previous = readChat(id);
+  change(id, {
+    ...initial,
+    lines: previous.lines,
+    transcript: previous.transcript,
+    start: previous.transcript.length,
+    saveError: previous.saveError,
+    open: true,
+    board: true,
+    phase: "connecting",
+  });
   const stop = (message: string) => {
     if (current()) disconnectChat(id, message);
   };
@@ -145,7 +240,12 @@ export async function pairChat(id: string, invite?: string, relay = false) {
     );
     try {
       const { openRelay } = await import("./roomRelay");
-      await openRelay(code, !!invite, {
+      await openRelay(code, !!invite && !listen, {
+        departed: () => {
+          if (!current()) return;
+          disconnectChat(id);
+          void pairChat(id, code, true, true);
+        },
         signal: controller.signal,
         failed,
         message: receive,
@@ -159,7 +259,7 @@ export async function pairChat(id: string, invite?: string, relay = false) {
           if (!current()) return;
           clearTimeout(link.timer);
           link.send = send;
-          change(id, { phase: "online", board: true, code: "", error: "" });
+          change(id, { phase: "online", board: true, code, error: "" });
         },
       });
     } catch {
@@ -310,32 +410,36 @@ export function toggleBoard(id: string, board: boolean) {
 type Packet =
   | { kind: "auto"; enabled: boolean }
   | { kind: "follow"; question: string; answer: string }
-  | { kind: "seat"; seat: Seat | null }
+  | { kind: "seat"; seat: Seat | null; team?: Seat[] }
   | { kind: "line"; line: PublicLine }
-  | { kind: "busy"; busy: boolean };
+  | { kind: "busy"; busy: boolean; active?: number };
 function validSeat(value: Seat) {
   return (
     value &&
     typeof value.name === "string" &&
     value.name.length <= 48 &&
     typeof value.model === "string" &&
-    value.model.length <= 200
+    value.model.length <= 200 &&
+    (value.role === undefined ||
+      (typeof value.role === "string" && Object.hasOwn(roles, value.role)))
   );
 }
 function addPublic(id: string, line: PublicLine, mine: boolean) {
   const list = readChat(id).transcript;
   if (list.some((x) => x.key === line.key)) return;
-  const transcript = [...list, { ...line, mine }]
-    .sort((a, b) => a.order - b.order || a.key.localeCompare(b.key))
-    .slice(-100);
-  change(id, { transcript });
+  const start = readChat(id).start;
+  const recent = [...list.slice(start), { ...line, mine }].sort(
+    (a, b) => a.order - b.order || a.key.localeCompare(b.key),
+  );
+  change(id, { transcript: [...list.slice(0, start), ...recent] });
+  void saveHistory(id);
 }
 function receiveBoard(id: string, m: Packet) {
   if (m.kind === "auto" && typeof m.enabled === "boolean") change(id, { remoteAuto: m.enabled });
   if (m.kind === "follow") {
     const link = links.get(id),
       room = readChat(id);
-    const q = room.transcript.at(-2),
+    const q = room.transcript.findLast((x) => !x.model),
       a = room.transcript.at(-1);
     if (
       !link?.auto ||
@@ -357,11 +461,22 @@ function receiveBoard(id: string, m: Packet) {
     delete link.pending;
     const run = link.auto;
     change(id, { remaining: room.remaining - 1 });
-    void takeTurn(id, "", run);
-    if (room.remaining === 1) void allowReplies(id, null);
+    void takeTurn(id, "", run, true);
   }
-  if (m.kind === "seat" && (m.seat === null || validSeat(m.seat))) change(id, { remote: m.seat });
-  if (m.kind === "busy" && typeof m.busy === "boolean") change(id, { remoteBusy: m.busy });
+  if (m.kind === "seat" && (m.seat === null || validSeat(m.seat))) {
+    const remoteTeam =
+      Array.isArray(m.team) && m.team.length <= 100 && m.team.every(validSeat)
+        ? m.team.map(publicSeat)
+        : m.seat
+          ? [publicSeat(m.seat)]
+          : [];
+    change(id, { remote: m.seat, remoteTeam });
+  }
+  if (m.kind === "busy" && typeof m.busy === "boolean")
+    change(id, {
+      remoteBusy: m.busy,
+      remoteActive: m.busy && Number.isInteger(m.active) ? (m.active ?? 0) : -1,
+    });
   if (
     m.kind === "line" &&
     validSeat(m.line) &&
@@ -390,7 +505,7 @@ async function publish(id: string, packet: Packet) {
     throw error;
   }
 }
-export async function allowReplies(id: string, run: ((prompt: string) => Promise<string>) | null) {
+export async function allowReplies(id: string, run: Runner | null) {
   const link = links.get(id);
   if (!link?.send || (run && !readChat(id).seat)) return;
   delete link.pending;
@@ -399,17 +514,28 @@ export async function allowReplies(id: string, run: ((prompt: string) => Promise
   change(id, { remaining: run ? 10 : 0 });
   await publish(id, { kind: "auto", enabled: !!run }).catch(() => {});
 }
-export async function seatModel(id: string, seat: Seat | null) {
-  if (readChat(id).remaining) await allowReplies(id, null);
-  await publish(id, { kind: "seat", seat });
-  change(id, { seat, problem: "" });
+export async function seatTeam(id: string, team: TeamSeat[]) {
+  const room = readChat(id),
+    link = links.get(id);
+  if (!link?.send || room.updating || room.busy || room.remoteBusy || team.length > 100) return;
+  change(id, { updating: true });
+  try {
+    if (room.remaining) await allowReplies(id, null);
+    if (links.get(id) !== link) return;
+    const seats = team.map(publicSeat),
+      seat = seats[0] ?? null;
+    await publish(id, { kind: "seat", seat, team: seats });
+    change(id, { team, seat, problem: "" });
+  } finally {
+    if (links.get(id) === link) change(id, { updating: false });
+  }
 }
 export async function postPublic(id: string, seat: Seat, text: string) {
   const line = {
-    ...seat,
+    ...publicSeat(seat),
     text: text.slice(0, 30000),
     key: crypto.randomUUID(),
-    order: (readChat(id).transcript.at(-1)?.order ?? 0) + 1,
+    order: (readChat(id).transcript.slice(readChat(id).start).at(-1)?.order ?? 0) + 1,
     mine: true,
   };
   await publish(id, { kind: "line", line });
@@ -418,7 +544,8 @@ export async function postPublic(id: string, seat: Seat, text: string) {
 }
 export function modelContext(id: string) {
   const history = readChat(id)
-    .transcript.slice(-30)
+    .transcript.slice(readChat(id).start)
+    .slice(-30)
     .map((x) => ({
       participant: x.name,
       owner: x.mine ? "you" : "other participant",
@@ -433,7 +560,9 @@ export function modelContext(id: string) {
 export async function takeTurn(
   id: string,
   question: string,
-  run: (context: string) => Promise<string>,
+  run: Runner,
+  automatic = false,
+  only?: TeamSeat,
 ) {
   const link = links.get(id),
     room = readChat(id),
@@ -442,8 +571,9 @@ export async function takeTurn(
     !link?.send ||
     !seat ||
     room.busy ||
+    room.updating ||
     room.remoteBusy ||
-    (!question && !room.transcript.length)
+    (!question && room.transcript.length === room.start)
   )
     return;
   let questionKey = "",
@@ -451,23 +581,48 @@ export async function takeTurn(
   change(id, { busy: true, problem: "" });
   try {
     await publish(id, { kind: "busy", busy: true });
-    if (question) questionKey = await postPublic(id, { ...seat, model: "" }, question);
+    if (question) questionKey = await postPublic(id, { name: seat.name, model: "" }, question);
     if (links.get(id) !== link) return;
-    const answer = await run(modelContext(id));
-    if (links.get(id) === link)
+    const team = only ? [only] : room.team;
+    const failed: string[] = [];
+    for (const member of team) {
+      if (links.get(id) !== link || (automatic && link.auto !== run)) return;
+      const active = room.team.findIndex((x) => x.key === member.key);
+      change(id, { active });
+      await publish(id, { kind: "busy", busy: true, active });
+      let answer: string;
+      try {
+        answer = await run(
+          modelContext(id) +
+            "\nYour seat is " +
+            JSON.stringify(publicSeat(member)) +
+            ". " +
+            briefs[member.role ?? "general"],
+          member,
+        );
+        if (!answer.trim()) throw Error("empty");
+      } catch {
+        failed.push(member.model);
+        continue;
+      }
+      if (links.get(id) !== link || (automatic && link.auto !== run)) return;
       answerKey = await postPublic(
         id,
-        seat,
+        member,
         answer.length > 30000 ? answer.slice(0, 29990) + "…" : answer,
       );
+    }
+    if (failed.length && links.get(id) === link)
+      change(id, { problem: "לא התקבלה תשובה מאת " + failed.join(", ") });
   } catch {
     if (links.get(id) === link)
       change(id, { problem: "המודל לא השלים את התשובה. בדקו את החשבון ואת שיחת המודל המקומית." });
   } finally {
     if (links.get(id) === link) {
-      change(id, { busy: false });
+      change(id, { busy: false, active: -1 });
+      if (automatic && !readChat(id).remaining && link.auto === run) await allowReplies(id, null);
       await publish(id, { kind: "busy", busy: false }).catch(() => {});
-      if (questionKey && answerKey && links.get(id) === link && readChat(id).remoteAuto)
+      if (!only && questionKey && answerKey && links.get(id) === link && readChat(id).remoteAuto)
         await publish(id, { kind: "follow", question: questionKey, answer: answerKey }).catch(
           () => {},
         );

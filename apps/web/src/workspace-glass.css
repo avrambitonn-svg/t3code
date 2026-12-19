@@ -1,0 +1,121 @@
+/* Frosted workspace surfaces share the active theme's foreground and base colors. */
+@media screen and (forced-colors: none) {
+  :root {
+    --frost-mint: color-mix(in oklab, #21cdb7 14%, transparent);
+    --frost-iris: color-mix(in oklab, #8985ff 15%, transparent);
+    --frost-rim: color-mix(in oklab, var(--foreground) 13%, transparent);
+    --frost-pane: color-mix(in oklab, var(--background) 79%, transparent);
+    --frost-glint: inset 0 1px 0 rgb(255 255 255 / 13%);
+    --frost-depth: 0 12px 36px -15px rgb(7 15 40 / 28%);
+    --frost-field:
+      radial-gradient(ellipse 76% 52% at 0% 0%, var(--frost-mint), transparent 95%),
+      radial-gradient(ellipse 66% 54% at 100% 100%, var(--frost-iris), transparent 96%);
+  }
+  [data-slot="sidebar-wrapper"],
+  [data-chat-column],
+  [data-shared-board] {
+    background-image: var(--frost-field);
+    background-color: var(--background);
+  }
+  [data-slot="sidebar-inner"] {
+    background:
+      linear-gradient(156deg, var(--frost-iris), transparent 45%, var(--frost-mint)),
+      color-mix(in oklab, var(--sidebar) 86%, transparent);
+    box-shadow: inset -1px 0 var(--frost-rim);
+  }
+  [data-sidebar-nav] [data-slot="sidebar-menu-button"]:hover,
+  [data-sidebar-nav] [data-slot="sidebar-menu-button"][data-active="true"] {
+    background-color: color-mix(in oklab, var(--foreground) 8%, transparent);
+    border-radius: 12px;
+    box-shadow: var(--frost-glint);
+  }
+  html[data-theme-id] [data-chat-header],
+  [data-room-panel] {
+    background:
+      linear-gradient(105deg, var(--frost-mint), transparent 44%, var(--frost-iris)),
+      var(--frost-pane);
+    border-bottom: 1px solid var(--frost-rim);
+    box-shadow: var(--frost-glint);
+  }
+  :is(
+    [data-slot="dialog-popup"],
+    [data-slot="menu-popup"],
+    [data-slot="popover-popup"],
+    [data-slot="select-popup"]
+  ) {
+    background:
+      linear-gradient(140deg, var(--frost-iris), transparent 36%),
+      color-mix(in oklab, var(--popover) 92%, transparent);
+    border: 1px solid var(--frost-rim);
+    box-shadow: var(--frost-glint), var(--frost-depth);
+    border-radius: 16px;
+  }
+  [data-slot="dialog-popup"] {
+    border-radius: 22px;
+  }
+  [data-agent-roster-card],
+  [data-shared-board] article,
+  [data-room-composer],
+  [data-chat-composer-main-surface="true"] {
+    box-shadow: var(--frost-glint), var(--frost-depth);
+    background-image: linear-gradient(150deg, rgb(255 255 255 / 6%), transparent 56%);
+  }
+  [data-agent-roster-card][data-seated] {
+    box-shadow:
+      var(--frost-glint),
+      0 8px 26px -12px color-mix(in oklab, var(--speaker-color) 55%, transparent);
+  }
+  [data-room-composer],
+  [data-chat-composer-main-surface="true"] {
+    background-color: var(--frost-pane);
+    border-radius: 20px;
+  }
+  [data-room-composer]:focus-within {
+    border-color: #36bfa8;
+    box-shadow:
+      var(--frost-glint),
+      0 0 0 3px var(--frost-mint);
+  }
+  [data-shared-board] article {
+    min-width: min(18rem, 88%);
+    border-radius: 18px;
+  }
+  [data-shared-board] select {
+    border: 1px solid var(--frost-rim);
+    border-radius: 9px;
+  }
+  [data-shared-board] button:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  @supports (backdrop-filter: blur(1px)) {
+    @media (prefers-reduced-transparency: no-preference) {
+      :is(
+        [data-slot="sidebar-inner"],
+        [data-slot="dialog-popup"],
+        [data-slot="menu-popup"],
+        [data-slot="popover-popup"],
+        [data-slot="select-popup"],
+        [data-room-composer],
+        [data-chat-composer-main-surface="true"],
+        [data-room-panel]
+      ) {
+        backdrop-filter: blur(22px) saturate(140%);
+      }
+    }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    :is(
+      [data-slot="sidebar-inner"],
+      [data-slot="dialog-popup"],
+      [data-slot="menu-popup"],
+      [data-slot="popover-popup"],
+      [data-slot="select-popup"],
+      [data-room-composer],
+      [data-chat-composer-main-surface="true"],
+      [data-room-panel]
+    ) {
+      background: var(--background);
+    }
+  }
+}

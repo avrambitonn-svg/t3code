@@ -9,7 +9,10 @@ import { useSharedRoomStore, type SharedRoomRecord } from "./sharedRoomStore";
 import {
   useSideChat,
   allowReplies,
-  seatModel,
+  seatTeam,
+  roles,
+  restoreRoom,
+  type TeamSeat,
   takeTurn,
   showChat,
   toggleBoard,
@@ -56,6 +59,7 @@ function Speaker({ seat, mine, busy }: { seat: Seat | null; mine: boolean; busy:
         </div>
         <div className="truncate text-xs text-muted-foreground">
           <bdi>{seat?.name || (mine ? "בחירת מודל" : "ממתינים לחבר")}</bdi>
+          {seat?.role ? " · " + roles[seat.role] : null}
           {busy ? " · כותב…" : ""}
         </div>
       </div>
@@ -84,10 +88,62 @@ export function AIWorkspace({
       label: (p.displayName + " · " + m.name).slice(0, 200),
     })),
   );
-  const [choice, choose] = useState(""),
-    [draft, setDraft] = useState("");
-  const selected =
-    options.find((o) => o.key === choice) ?? options.find((o) => o.label === chat.seat?.model);
+  const [draft, setDraft] = useState("");
+  const [focus, setFocus] = useState("");
+  const [note, setNote] = useState("");
+  const roster = chat.team;
+  const presetKey = "yachad.local-team.v1." + environmentId;
+  const member = (o: (typeof options)[number]): TeamSeat => ({
+    key: o.key,
+    name,
+    model: o.label,
+    role: "general",
+  });
+  const update = (next: TeamSeat[]) => {
+    setFocus("");
+    setNote("");
+    void seatTeam(id, next).catch(() => setNote("החיבור נקטע"));
+  };
+  const onePerProvider = providers.filter(isProviderInstancePickerReady).flatMap((p) => {
+    const o = options.find((x) => x.selection.instanceId === p.instanceId);
+    return o ? [member(o)] : [];
+  });
+  function save() {
+    try {
+      localStorage.setItem(
+        presetKey,
+        JSON.stringify(roster.map(({ key, role }) => ({ key, role }))),
+      );
+      setNote("ההרכב והתפקידים נשמרו במחשב הזה");
+    } catch {
+      setNote("השמירה נכשלה");
+    }
+  }
+  function load() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(presetKey) ?? "[]") as TeamSeat[];
+      if (!saved.length) return setNote("טרם נשמר הרכב");
+      const next = saved.flatMap((item) => {
+        const o = options.find((x) => x.key === item.key);
+        return o && item.role && Object.hasOwn(roles, item.role)
+          ? [{ ...member(o), role: item.role }]
+          : [];
+      });
+      if (next.length !== saved.length)
+        return setNote("חלק מהסוכנים אינם זמינים. ההרכב הנוכחי נשאר ללא שינוי");
+      update(next);
+    } catch {
+      setNote("טעינת ההרכב נכשלה");
+    }
+  }
+  function run(context: string, seat: TeamSeat) {
+    const o = options.find((x) => x.key === seat.key);
+    if (!o || !projectId) throw Error("missing model");
+    return runRoomModel(environmentId, projectId, o.selection, context);
+  }
+  useEffect(() => {
+    if (room.draftId && room.memberEnvironmentIds.length === 1) void restoreRoom(id);
+  }, [id, room.draftId, room.memberEnvironmentIds.length]);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (chat.board && list.current) list.current.scrollTop = list.current.scrollHeight;
@@ -101,75 +157,165 @@ export function AIWorkspace({
   if (!chat.board) return null;
   const online = chat.phase === "online",
     busy = chat.busy || chat.remoteBusy;
-  const canSend =
-    online &&
-    !!selected &&
-    !!chat.seat &&
-    !!projectId &&
-    !busy &&
-    !!(draft.trim() || chat.transcript.length);
+  const locked = !online || busy || chat.updating;
+  const hasMessages = chat.transcript.length > chat.start;
+  const target = roster.find((x) => x.key === focus);
+  const canSend = !locked && !!projectId && roster.length > 0 && !!(draft.trim() || hasMessages);
   function submit() {
-    if (!canSend || !projectId || !selected) return;
+    if (!canSend) return;
     const question = draft.trim();
     setDraft("");
-    void takeTurn(id, question, (context) =>
-      runRoomModel(environmentId, projectId, selected.selection, context),
-    );
+    void takeTurn(id, question, run, false, target);
   }
   return (
     <section
       dir="rtl"
+      data-shared-board=""
       aria-label="חדר AI משותף"
       className="absolute inset-0 z-30 flex min-h-0 flex-col bg-background text-foreground"
       onKeyDown={(e) => e.stopPropagation()}
     >
-      <div className="border-b border-border px-5 py-4">
-        <div dir="ltr" className="flex items-center justify-between gap-4">
-          <Speaker seat={chat.seat} mine busy={chat.busy} />
-          <Speaker seat={chat.remote} mine={false} busy={chat.remoteBusy} />
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <select
-            aria-label="המודל מהחשבון שלי"
-            dir="auto"
-            className="max-w-full min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm"
-            disabled={!online || busy}
-            value={selected?.key ?? ""}
-            onChange={(e) => {
-              const o = options.find((v) => v.key === e.target.value);
-              choose(e.target.value);
-              void seatModel(id, o ? { name, model: o.label } : null).catch(() => choose(""));
-            }}
-          >
-            <option value="">בחירת המודל שלי מהחשבון המקומי</option>
-            {options.map((o) => (
-              <option key={o.key} value={o.key}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+      <div
+        className="max-h-[43%] shrink-0 overflow-auto border-b border-border px-5 py-3"
+        data-room-panel=""
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <strong className="me-auto truncate">{room.title}</strong>
           <Button
             type="button"
             size="sm"
             variant="outline"
             onClick={() => showChat(id, !chat.open)}
           >
-            צ׳אט חברים
+            {online ? "צ׳אט חברים" : "חיבור לחבר"}
           </Button>
         </div>
+        <div dir="ltr" className="mt-3 grid grid-cols-2 items-start gap-3">
+          {[true, false].map((mine) => {
+            const team = mine ? roster : chat.remoteTeam;
+            return (
+              <div key={String(mine)} className="min-w-0 space-y-2">
+                {!team.length ? (
+                  <Speaker seat={null} mine={mine} busy={false} />
+                ) : (
+                  team.map((seat, i) => (
+                    <div
+                      key={i}
+                      className="flex flex-wrap items-center gap-1 rounded-xl border border-border/60 bg-card/40 p-2"
+                    >
+                      <Speaker
+                        seat={seat}
+                        mine={mine}
+                        busy={mine ? chat.active === i : chat.remoteActive === i}
+                      />
+                      {mine ? (
+                        <div className="flex items-center gap-1 text-xs">
+                          <select
+                            aria-label={"תפקיד " + seat.model}
+                            className="rounded-md bg-background p-1"
+                            disabled={locked}
+                            value={seat.role ?? "general"}
+                            onChange={(e) =>
+                              update(
+                                roster.map((m, j) =>
+                                  i === j
+                                    ? { ...m, role: e.target.value as keyof typeof roles }
+                                    : m,
+                                ),
+                              )
+                            }
+                          >
+                            {Object.entries(roles).map(([key, label]) => (
+                              <option key={key} value={key}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={locked || !i}
+                            className="px-1 disabled:opacity-25"
+                            aria-label={"הקדמה בסדר " + seat.model}
+                            onClick={() => {
+                              const next = roster.slice();
+                              next.splice(i - 1, 0, ...next.splice(i, 1));
+                              update(next);
+                            }}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            disabled={locked}
+                            className="px-1"
+                            aria-label={"הסרת " + seat.model}
+                            onClick={() => update(roster.filter((_, j) => i !== j))}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ))
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {online ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+            <select
+              className="min-w-0 max-w-full flex-1 rounded-lg border border-border bg-background p-2"
+              disabled={locked}
+              aria-label="הוספת סוכן"
+              value=""
+              onChange={(e) => {
+                const o = options.find((x) => x.key === e.target.value);
+                if (o) update([...roster, member(o)]);
+              }}
+            >
+              <option value="">＋ הוספת סוכן או מודל</option>
+              {options.map((o) => (
+                <option key={o.key} disabled={roster.some((x) => x.key === o.key)} value={o.key}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={locked || !onePerProvider.length}
+              onClick={() =>
+                update([
+                  ...roster,
+                  ...onePerProvider.filter(
+                    (x) => !roster.some((m) => JSON.parse(m.key)[0] === JSON.parse(x.key)[0]),
+                  ),
+                ])
+              }
+            >
+              הוספת כל הסוכנים
+            </Button>
+            <Button size="sm" variant="outline" disabled={locked || !roster.length} onClick={save}>
+              שמירת הרכב
+            </Button>
+            <Button size="sm" variant="outline" disabled={locked} onClick={load}>
+              טעינת הרכב
+            </Button>
+            {note ? <span role="status">{note}</span> : null}
+          </div>
+        ) : null}
+        {chat.saveError ? <span role="alert">שמירת ההיסטוריה המקומית אינה זמינה</span> : null}
         {online ? (
           <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
             <span className="text-teal-600 dark:text-teal-300">● מחוברים לחדר</span>
             <Button
               size="sm"
               variant={chat.remaining ? "secondary" : "outline"}
-              disabled={!chat.remaining && (!chat.seat || !selected || !projectId || busy)}
+              disabled={!chat.remaining && (!chat.seat || !projectId || locked)}
               onClick={() => {
                 if (chat.remaining) void allowReplies(id, null);
-                else if (selected && projectId)
-                  void allowReplies(id, (text) =>
-                    runRoomModel(environmentId, projectId, selected.selection, text),
-                  );
+                else if (projectId) void allowReplies(id, run);
               }}
             >
               {chat.remaining
@@ -177,11 +323,11 @@ export function AIWorkspace({
                 : "אישור מענה אוטומטי ל־10 הודעות של החבר"}
             </Button>
             <span>
-              {chat.remoteAuto ? "המודל של החבר יגיב אוטומטית" : "החבר טרם אישר מענה אוטומטי"}
+              {chat.remoteAuto ? "הצוות של החבר יגיב אוטומטית" : "החבר טרם אישר מענה אוטומטי"}
             </span>
             <p className="w-full text-muted-foreground">
-              אישור מפעיל את הסוכן המקומי גם על הודעות החבר ומשתמש במכסת החשבון שלך. התשובות
-              משותפות. הפעילו רק עם אדם מהימן.
+              כל סבב מפעיל את כל הסוכנים שבחרת לפי הסדר גם על הודעות החבר ומשתמש במכסת החשבון שלך.
+              התשובות משותפות. הפעילו רק עם אדם מהימן.
             </p>
           </div>
         ) : (
@@ -199,13 +345,13 @@ export function AIWorkspace({
         {!chat.transcript.length ? (
           <div dir="rtl" className="mx-auto mt-10 max-w-md space-y-3 text-center">
             <UsersRoundIcon className="mx-auto size-8 text-muted-foreground" />
-            <h2 className="text-xl font-semibold">שני מודלים, שיחה אחת</h2>
+            <h2 className="text-xl font-semibold">כל הצוות בשיחה אחת</h2>
             <p className="text-sm leading-6 text-muted-foreground">
               {!online
-                ? "התחברו בקוד ההזמנה בצ׳אט הצדדי. אחרי החיבור כל אחד בוחר את המודל שלו."
+                ? "התחברו בקוד ההזמנה בצ׳אט הצדדי. אחרי החיבור כל אחד מוסיף את הסוכנים שלו."
                 : !options.length
                   ? "יש לחבר ספק AI בחשבון המקומי כדי לבחור מודל."
-                  : "בחרו מודל בכל מחשב ואשרו מענה אוטומטי בשני הצדדים. כל אחד מכם יכול לכתוב כאן. המודל של הכותב עונה ראשון, והמודל השני קורא ומגיב."}
+                  : "בחרו סוכנים ותפקידים. כל סוכן קורא את התשובות הקודמות. הצוות של מי שכתב מתחיל, ואז הצוות השני מגיב אם אישר מענה אוטומטי."}
             </p>
           </div>
         ) : null}
@@ -231,6 +377,19 @@ export function AIWorkspace({
                   sourceControlMedia={false}
                 />
               </div>
+              <button
+                type="button"
+                className="mt-2 text-xs text-muted-foreground hover:text-foreground"
+                onClick={() =>
+                  setDraft((prev) =>
+                    (prev + "\n" + line.name + " · " + line.model + "\n" + line.text)
+                      .trim()
+                      .slice(0, 6000),
+                  )
+                }
+              >
+                הוספה לטיוטה
+              </button>
             </article>
           ) : (
             <div
@@ -250,7 +409,43 @@ export function AIWorkspace({
             {chat.problem}
           </p>
         ) : null}
-        <div className="rounded-2xl border border-border bg-muted/20 p-3">
+        {chat.start > 0 ? (
+          <p className="mb-2 text-xs text-muted-foreground">
+            היסטוריה קודמת מוצגת אצלך בלבד. כדי להמשיך ממנה, העתיקו את הקטע הרצוי להודעה חדשה.
+          </p>
+        ) : null}
+        {online && roster.length ? (
+          <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+            <select
+              aria-label="יעד ההודעה"
+              className="min-w-0 max-w-full rounded-lg border border-border bg-background p-2"
+              value={focus}
+              disabled={locked}
+              onChange={(e) => setFocus(e.target.value)}
+            >
+              <option value="">
+                כל הצוות · {roster.length + (chat.remoteAuto ? chat.remoteTeam.length : 0)} סוכנים
+              </option>
+              {roster.map((x) => (
+                <option key={x.key} value={x.key}>
+                  רק {x.model}
+                </option>
+              ))}
+            </select>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={locked || !hasMessages || !projectId}
+              onClick={() => {
+                const agent = target ?? roster.find((x) => x.role === "merge") ?? roster.at(-1);
+                if (agent) void takeTurn(id, "", run, false, { ...agent, role: "merge" });
+              }}
+            >
+              איחוד תשובות ומחלוקות
+            </Button>
+          </div>
+        ) : null}
+        <div className="rounded-2xl border border-border bg-muted/20 p-3" data-room-composer="">
           <textarea
             dir="auto"
             rows={2}
@@ -274,11 +469,11 @@ export function AIWorkspace({
               <ArrowUpIcon className="size-4" />
               {busy
                 ? "ממתינים לתשובה…"
-                : draft.trim() || !chat.transcript.length
-                  ? chat.remoteAuto
-                    ? "שליחה לשני המודלים"
-                    : "שליחה למודל שלי"
-                  : "הגב עם המודל שלי"}
+                : target
+                  ? "שליחה לסוכן"
+                  : draft.trim() || !hasMessages
+                    ? "שליחה לצוות"
+                    : "המשך עם הצוות שלי"}
             </Button>
           </div>
         </div>

@@ -1,9 +1,15 @@
 declare module "paho-mqtt" {
+  export class Message {
+    constructor(bytes: ArrayBuffer);
+    destinationName: string;
+    qos: number;
+  }
   export class Client {
     constructor(url: string, id: string);
     onConnectionLost: () => void;
     onMessageArrived: (message: { payloadBytes: Uint8Array; retained: boolean }) => void;
     connect(options: {
+      willMessage: Message;
       useSSL: boolean;
       mqttVersion: number;
       timeout: number;

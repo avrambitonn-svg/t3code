@@ -76,7 +76,7 @@ export function PeoplePanel({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         <p className="mb-4 text-xs leading-relaxed text-muted-foreground">
-          רק לשניכם. ההודעות לא נשלחות למודלים ונמחקות ברענון או בסגירת היישום.
+          רק לשניכם. ההודעות לא נשלחות למודלים ונשמרות במחשב הזה.
         </p>
         {!online ? (
           <div className="mb-4 space-y-3 rounded-xl border border-border bg-muted/25 p-3 text-xs leading-relaxed">
@@ -110,7 +110,10 @@ export function PeoplePanel({
             {chat.phase === "connecting" ? <p>מתחברים…</p> : null}
             {chat.code ? (
               <>
-                <p>שלחו את הקוד לחבר בלבד. השאירו את היישום פתוח. הקוד בתוקף לעשר דקות.</p>
+                <p>
+                  שתפו את הקוד רק עם החבר. לאחר ניתוק אפשר לחזור בקוד YR כל עוד החדר ממתין, עד עשר
+                  דקות.
+                </p>
                 <input
                   className="w-full rounded-md border border-border p-2"
                   dir="ltr"
@@ -144,6 +147,18 @@ export function PeoplePanel({
               </Button>
             ) : null}
           </div>
+        ) : null}
+        {online && chat.code ? (
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={async () => {
+              await navigator.clipboard.writeText(chat.code);
+              setCopied(chat.code);
+            }}
+          >
+            {copied === chat.code ? "הקוד הועתק" : "העתקת קוד לחזרה"}
+          </Button>
         ) : null}
         <div role="log" aria-live="polite" className="flex flex-col gap-3">
           {chat.lines.map((m, i) => (
@@ -205,7 +220,7 @@ export function PeoplePanel({
         </div>
         {online ? (
           <Button size="xs" variant="ghost" onClick={() => disconnectChat(id)}>
-            ניתוק הצ׳אט
+            יציאה מהחדר
           </Button>
         ) : null}
       </div>

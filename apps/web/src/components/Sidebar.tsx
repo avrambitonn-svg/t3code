@@ -3562,7 +3562,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   : newThreadContext.defaultProjectRef;
                 if (!target || target.environmentId !== primaryEnvironmentId) return null;
                 const opened = await handleNewThread(target, { freshSharedDraft: true });
-                return opened?.draftId ?? null;
+                return opened ?? null;
               }}
               newThreadDisabled={false}
               newThreadShortcutLabel={newThreadShortcutLabel}

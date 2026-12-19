@@ -1,6 +1,12 @@
 import { BoardButton } from "../../sharedRooms/AIWorkspace";
 import { PeopleButton } from "../../sharedRooms/PeoplePanel";
-import { validCode, pairChat, showChat, disconnectChat } from "../../sharedRooms/sideChat";
+import {
+  forgetHistory,
+  validCode,
+  pairChat,
+  showChat,
+  disconnectChat,
+} from "../../sharedRooms/sideChat";
 import { useComposerDraftStore, type DraftId } from "../../composerDraftStore";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -601,6 +607,14 @@ function SharedRoomDialog({
                   />
                 </label>
                 <div className="rounded-xl border border-border p-4 space-y-2">
+                  <label className="block text-sm">
+                    שם החדר
+                    <Input
+                      value={roomTitle}
+                      maxLength={80}
+                      onChange={(e) => setRoomTitle(e.target.value)}
+                    />
+                  </label>
                   <strong>הזמנת חבר</strong>
                   <p className="text-xs text-muted-foreground">
                     לרשתות שונות בחרו חיבור דרך האינטרנט. שלחו את הקוד מהצ׳אט הצדדי לחבר בלבד.
@@ -634,8 +648,8 @@ function SharedRoomDialog({
                 {quickError ? <p role="alert">{quickError}</p> : null}
                 <p className="text-xs text-muted-foreground">
                   קוד YR מעביר תוכן מוצפן דרך שירות EMQX הציבורי. השירות רואה נתוני חיבור. קוד YH
-                  מיועד לחיבור ישיר. דיוני המודלים נשמרים גם בשיחות המקומיות. צ׳אט החברים נשמר
-                  בזיכרון עד לרענון. שתפו את הקוד רק עם החבר.
+                  מיועד לחיבור ישיר. דיוני המודלים נשמרים גם בשיחות המקומיות. הדיון וצ׳אט החברים
+                  נשמרים במחשב הזה. שתפו את הקוד רק עם החבר.
                 </p>
               </div>
             </DialogPanel>
@@ -1034,6 +1048,7 @@ function SharedRoomDialog({
                   variant="ghost"
                   onClick={() => {
                     disconnectChat(existingRoom.roomId);
+                    void forgetHistory(existingRoom.roomId);
                     removeRoom(existingRoom.roomId);
                     onClose();
                   }}

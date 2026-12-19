@@ -27,13 +27,15 @@ import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuItemLabel, MenuSeparator } 
 import { textDirection } from "~/textDirection";
 import { SidebarArtifactLibrary } from "./SidebarArtifactLibrary";
 import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
+import { RoomHistory } from "../../sharedRooms/RoomHistory";
+import type { ThreadId } from "@t3tools/contracts";
 import type { DraftId } from "../../composerDraftStore";
 import { useSharedRoomStore } from "../../sharedRooms/sharedRoomStore";
 
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
   projectScope: ReactNode;
-  onSharedDraft: () => Promise<DraftId | null>;
+  onSharedDraft: () => Promise<{ draftId: DraftId; threadId: ThreadId } | null>;
   onNewThread: (event: ReactMouseEvent) => void;
   newThreadDisabled: boolean;
   newThreadShortcutLabel: string | null | undefined;
@@ -110,13 +112,14 @@ export function SidebarThreadHeader({
       <SidebarNavRow
         label="שיחה משותפת"
         onClick={async () => {
-          const draftId = await onSharedDraft();
-          if (draftId) openSharedRoomDialog({ tab: "room", draftId });
+          const opened = await onSharedDraft();
+          if (opened) openSharedRoomDialog({ tab: "room", draftId: opened.draftId });
         }}
       >
         <UsersRoundIcon />
         <span>שיחה משותפת</span>
       </SidebarNavRow>
+      <RoomHistory open={onSharedDraft} />
       <div className="flex h-8 min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-sidebar-foreground hover:bg-sidebar-row-hover focus-within:bg-sidebar-row-hover focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
         <SearchIcon className="size-4 shrink-0" />
         <SidebarInput
